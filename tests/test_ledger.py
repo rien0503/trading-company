@@ -105,6 +105,13 @@ class Conditions(unittest.TestCase):
     def test_new_predictions_carry_rule_version(self):
         self.assertEqual((l.entries(self.t)[0]["rules"], l.sim_entry(SIM)["rules"]), (2, 2))
 
+    def test_lessons_runs_without_arguments_and_writes_nothing(self):
+        before = l.LOG.read_bytes()
+        p = l.subprocess.run(["sh", str(l.ROOT / "tools" / "run.sh"), "tools/lessons.js"], capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+        self.assertTrue(p.stdout.startswith("지난 예측의 채점 결과"))
+        self.assertEqual(l.LOG.read_bytes(), before)
+
     def test_condition_once_with_reason(self):
         e = l.condition_entry(self.t, 1, "met", "영업이익 130조")
         self.assertEqual((e["type"], e["ref"], e["met"]), ("condition", 1, True))
