@@ -105,6 +105,23 @@ def previous_close(meta, trade_date):
     return meta["regularMarketPrice"] if trade_date and last < trade_date else meta.get("previousClose")
 
 
+def day_number(iso):
+    return (datetime.date.fromisoformat(iso) - datetime.date(1970, 1, 1)).days
+
+
+def trade_days(raw, ses, date):
+    """date보다 앞선 거래일(일봉 시각) 목록. 추세선은 거래일 수로 재므로 하루라도 빠질 수 있으면 None"""
+    before = [s[3] for s in ses if s[3] < date]
+    if not before:
+        return None
+    last, today = day_number(max(before)), day_number(date)
+    meta, rows = yahoo.rows(raw)
+    tz = yahoo.zoneinfo.ZoneInfo(meta["exchangeTimezoneName"])
+    days = {(day_number(datetime.datetime.fromtimestamp(b[0], tz).date().isoformat()), b[4] is not None) for b in rows}
+    out = sorted({d for d, filled in days if d < today and (filled or d == last)})
+    return [d * 86400 for d in out] if last in out else None
+
+
 class Quotes:
     def __init__(self, toss=None):
         self.toss, self.cache = toss or Toss(), {}
@@ -154,7 +171,19 @@ class Quotes:
             prev = None  # 등락률만 비운다
         report = ROOT / "public" / "reports" / f"{symbol}.json"
         plan = json.loads(report.read_text(encoding="utf-8"))["plan"] if report.exists() else None
-        return {"prev": prev, "sessions": ses, "delayed": not code, "krw": kr, "plan": plan}
+        return {"prev": prev, "sessions": ses, "delayed": not code, "krw": kr, "plan": plan, "trend": self.trend(symbol, ses, started[-1][3] if started else None)}
+
+    def trend(self, symbol, ses, date):
+        """일봉 추세선과 오늘까지의 거래일. 오늘 값을 믿을 수 없으면 days가 None이다"""
+        p = ROOT / "public" / "drawings" / f"{symbol}.json"
+        lines = [l for l in json.loads(p.read_text(encoding="utf-8")) if l.get("tf", "D") == "D"] if p.exists() else []
+        if not lines:
+            return None
+        try:
+            days = trade_days(self.cached(("daily", symbol), 300, lambda: yahoo.get(symbol, "2y", "1d")), ses, date) if date else None
+        except Exception:
+            days = None
+        return {"lines": lines, "date": date, "days": days}
 
 
 class Handler(http.server.BaseHTTPRequestHandler):

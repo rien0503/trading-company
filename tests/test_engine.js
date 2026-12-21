@@ -52,5 +52,12 @@ ok('데이터 부족 거부', throws(() => E.simulate({ ...mk, daily: daily.slic
 ok('선물 거부', throws(() => E.simulate({ ...mk, kind: 'future' }, { ...base, target: 103, stop: 99 })));
 ok('봉 마감까지 남은 초', E.barLeft(600, 60) === 60 && E.barLeft(637, 60) === 23 && E.barLeft(659.5, 60) === 1 && E.barLeft(637, 300) === 263);
 
+// 일봉 추세선의 특정 거래일 가격. 화면의 일봉 차트처럼 거래일 수로 센다: 6일과 7일은 쉬는 날
+const cal = [1, 2, 3, 4, 5, 8, 9].map(d => d * 86400), tline = { p1: { time: 86400, price: 100 }, p2: { time: 3 * 86400, price: 110 } };
+ok('추세선은 쉬는 날을 빼고 센다', E.lineAt(cal, tline, 9 * 86400) === 130, E.lineAt(cal, tline, 9 * 86400));
+ok('아직 일봉이 없는 오늘은 다음 칸', E.lineAt(cal, tline, 10 * 86400) === 135);
+ok('두 점이 일봉에 없으면 계산하지 않는다', E.lineAt(cal.slice(1), tline, 9 * 86400) === null && E.lineAt(cal, { ...tline, p2: { time: 6 * 86400, price: 110 } }, 9 * 86400) === null);
+ok('0원 이하와 선보다 이른 날은 비운다', E.lineAt(cal, { p1: tline.p1, p2: { time: 3 * 86400, price: 60 } }, 9 * 86400) === null && E.lineAt(cal, tline, 2 * 86400) === null);
+
 print(`${n - fails}/${n} 통과`);
 if (fails) throw new Error('테스트 실패');

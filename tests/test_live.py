@@ -40,6 +40,19 @@ class Convert(unittest.TestCase):
         self.assertEqual(live.previous_close(meta, "2026-12-22"), 185600)
         self.assertEqual(live.previous_close(meta, "2026-12-21"), 178100)
 
+    def test_trade_days_need_the_last_business_day(self):
+        def raw(*rows):
+            t = [live.epoch(f"2026-12-{d}T09:00:00+09:00") for d, _ in rows]
+            c = [c for _, c in rows]
+            return {"chart": {"result": [{"meta": {"exchangeTimezoneName": "Asia/Seoul"}, "timestamp": t, "indicators": {"quote": [{k: c for k in ("open", "high", "low", "close", "volume")}]}}]}}
+        ses = [["정규장", 0, 0, "2026-12-21"], ["정규장", 0, 0, "2026-12-22"], ["정규장", 0, 0, "2026-12-23"]]
+        day = lambda d: live.day_number(f"2026-12-{d}") * 86400
+        # 값이 빈 줄은 쉬는 날일 수 있어 빼지만, 토스 달력이 거래일이라고 한 날은 센다
+        self.assertEqual(live.trade_days(raw((17, 1), (18, None), (21, None)), ses, "2026-12-22"), [day(17), day(21)])
+        self.assertEqual(live.trade_days(raw((18, 1), (21, 1), (22, 1)), ses, "2026-12-22"), [day(18), day(21)])
+        self.assertIsNone(live.trade_days(raw((17, 1), (18, 1)), ses, "2026-12-22"))  # 어제 일봉이 없으면 하루가 밀린다
+        self.assertIsNone(live.trade_days(raw((18, 1), (21, 1)), ses[1:], "2026-12-22"))  # 직전 거래일을 모르면 믿지 않는다
+
 
 class Safety(unittest.TestCase):
     def test_only_quote_paths(self):

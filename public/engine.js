@@ -94,6 +94,14 @@
     return lines;
   }
 
+  // 일봉 추세선이 그 거래일에 지나는 가격. times는 일봉 시각 목록이고 t가 아직 없으면 다음 칸으로 센다. 셀 수 없으면 null
+  function lineAt(times, l, t) {
+    const a = times.indexOf(l.p1.time), b = times.indexOf(l.p2.time), end = times.filter(x => x < t).length;
+    if (a < 0 || b <= a || end < b) return null;
+    const v = l.p1.price + (l.p2.price - l.p1.price) / (b - a) * (end - a);
+    return v > 0 ? v : null;
+  }
+
   const HOURS = { 'Asia/Seoul': [540, 930], 'America/New_York': [570, 960] };
 
   function localNow(tz, ms) {
@@ -323,5 +331,5 @@
   // 지금 만들어지는 봉이 끝날 때까지 남은 초. 끝나는 순간에는 새 봉의 전체 길이가 된다
   const barLeft = (now, secs) => Math.ceil(secs - now % secs);
 
-  root.Engine = { barLeft, sma, ema, rsi, macd, bollinger, aggregate, autoTrendlines, sessionInfo, varianceProfile, dayVar, simulate, checkPrices, scoreSim, scorePlan, scoreStance, scorecard };
+  root.Engine = { barLeft, sma, ema, rsi, macd, bollinger, aggregate, autoTrendlines, lineAt, sessionInfo, varianceProfile, dayVar, simulate, checkPrices, scoreSim, scorePlan, scoreStance, scorecard };
 })(globalThis);
