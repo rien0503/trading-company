@@ -12,7 +12,7 @@
 
 **예측 장부:** 리포트와 팀이 제안한 확률표는 `tools/ledger.py`로 `public/ledger/log.jsonl`에 남긴다. 옛 줄은 고치거나 지우지 않는다. 사용자가 직접 준 가격은 기록하지 않는다. 채점은 `docs/scoring-rules.md`를 따르며 GitHub가 장 마감 뒤 자동으로 한다. push가 거절되면 새로 받은 장부 뒤에 기록 명령을 다시 실행하고, 장부를 손으로 합치지 않는다.
 
-**테스트:** `python3 tests/test_tools.py`, `python3 tests/test_ledger.py`, `python3 tools/ledger.py check`, `sh tools/run.sh tests/test_engine.js`, `sh tools/run.sh tests/test_score.js`, `python3 tests/test_live.py`. 확률 계산을 바꾸면 `sh tools/run.sh tools/calibrate.js`로 실제 결과와 비교한다.
+**테스트:** `python3 tests/test_tools.py`, `python3 tests/test_ledger.py`, `python3 tools/ledger.py check`, `sh tools/run.sh tests/test_engine.js`, `sh tools/run.sh tests/test_score.js`, `sh tools/run.sh tests/test_lessons.js`, `python3 tests/test_live.py`. 확률 계산을 바꾸면 `sh tools/run.sh tools/calibrate.js`로 실제 결과와 비교한다.
 
 **실시간 화면:** `tools/live.py`와 `live/`는 맥 전용이다. 토스 시세를 `public/`이나 저장소에 넣지 않는다(약관). 토스 키는 키체인에만 두고 출력하지 않는다.
 
