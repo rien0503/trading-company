@@ -3,8 +3,7 @@ on:
   push: {branches: [main]}
   workflow_dispatch:
   schedule:
-    - cron: '7,37 0-7 * * 1-5'    # 한국 장중
-    - cron: '7,37 14-21 * * 1-5'  # 미국 장중
+    - cron: '7,37 0-21 * * 1-5'  # 한국 시간 평일 오전 9시 7분부터 다음 날 오전 6시 37분까지: 한국 장, 저녁(나스닥 선물), 미국 장
 permissions: {contents: read, pages: write, id-token: write}
 concurrency: {group: pages, cancel-in-progress: false}
 jobs:
