@@ -3,6 +3,7 @@
 사용: python3 tools/ledger.py report 종목코드 agents|solo   (agents: 역할마다 별도 에이전트, solo: 혼자 모든 역할)
       python3 tools/ledger.py sim 종목코드                  (리포트의 daytrade 가격만 쓴다)
       python3 tools/ledger.py correct 번호 "이유"
+      python3 tools/ledger.py score                         (docs/scoring-rules.md대로 채점할 때가 된 예측을 채점)
       python3 tools/ledger.py check
 대표가 직접 준 가격은 공개 저장소에 남기지 않으므로 가격을 입력받지 않는다."""
 import datetime, hashlib, json, pathlib, re, subprocess, sys
@@ -97,6 +98,26 @@ def duplicate(text, entry):
     return any(e["type"] == "sim" and key(e) == key(entry) for e in entries(text))
 
 
+def add_scores(text, scores, now):
+    old = entries(text)
+    seen = {(e["ref"], e["part"]) for e in old if e["type"] == "score"}
+    kinds = {e["no"]: e["type"] for e in old}
+    for s in scores:
+        if kinds.get(s["ref"]) not in ("report", "sim"):
+            raise ValueError(f"{s['ref']}번은 채점할 예측이 아님")
+        if (s["ref"], s["part"]) not in seen:
+            seen.add((s["ref"], s["part"]))
+            text = add(text, {"type": "score", **s}, now)
+    return text
+
+
+def run_js(*a):
+    p = subprocess.run(["sh", str(ROOT / "tools" / "run.sh"), *a], capture_output=True, text=True, encoding="utf-8")
+    if p.returncode:
+        raise ValueError("계산 실패: " + (p.stderr or p.stdout).strip()[-300:])
+    return json.loads(p.stdout)
+
+
 def git(*a):
     return subprocess.run(["git", "-C", str(ROOT), *a], capture_output=True, text=True, encoding="utf-8")
 
@@ -107,14 +128,6 @@ def committed():
         raise ValueError("git 이력을 읽을 수 없음")
     shown = [git("show", f"{h}:{REL}") for h in log.stdout.split()]
     return [s.stdout for s in shown if s.returncode == 0]  # 삭제한 커밋에는 파일이 없다
-
-
-def simulate(symbol):
-    p = subprocess.run(["sh", str(ROOT / "tools" / "run.sh"), "tools/cli.js", "simjson", symbol, *daytrade(symbol)],
-                       capture_output=True, text=True, encoding="utf-8")
-    if p.returncode:
-        raise ValueError("확률 계산 실패: " + (p.stderr or p.stdout).strip()[-300:])
-    return json.loads(p.stdout)
 
 
 def load_report(symbol):
@@ -140,10 +153,19 @@ def main(a):
             raise ValueError("; ".join(errs))
         print(f"장부 {len(entries(text))}줄 정상")
         return
+    now = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
+    if a == ["score"]:
+        new = add_scores(text, run_js("tools/score.js"), now)
+        if new != text:
+            LOG.write_text(new, encoding="utf-8")
+        for e in entries(new)[len(entries(text)):]:
+            print(f"장부 {e['no']}번: {e['ref']}번 {e['part']} 채점, {e['status']}")
+        print(f"새로 채점 {len(entries(new)) - len(entries(text))}건")
+        return
     if len(a) == 3 and a[0] == "report":
         e = report_entry(load_report(a[1]), a[2])
     elif len(a) == 2 and a[0] == "sim":
-        e = sim_entry(simulate(a[1]))
+        e = sim_entry(run_js("tools/cli.js", "simjson", a[1], *daytrade(a[1])))
     elif len(a) == 3 and a[0] == "correct" and a[1].isdigit():
         e = correction_entry(text, int(a[1]), a[2])
     else:
@@ -151,7 +173,7 @@ def main(a):
     if e["type"] != "correction" and duplicate(text, e):
         print("이미 기록되어 있어 추가하지 않음")
         return
-    text = add(text, e, datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"))
+    text = add(text, e, now)
     LOG.parent.mkdir(parents=True, exist_ok=True)
     LOG.write_text(text, encoding="utf-8")
     print(f"장부 {len(entries(text))}번으로 기록")

@@ -79,6 +79,23 @@ class Entries(unittest.TestCase):
             l.report_entry(REPORT, "모름")
 
 
+class Scores(unittest.TestCase):
+    def test_scores_append_once_and_keep_report_status(self):
+        t = two()
+        a = {"ref": 2, "part": "sim", "rules": 1, "status": "stop"}
+        t2 = l.add_scores(t, [a], NOW)
+        e = json.loads(t2.splitlines()[-1])
+        self.assertEqual((e["type"], e["ref"], e["status"], e["no"]), ("score", 2, "stop", 3))
+        self.assertEqual(l.add_scores(t2, [a], NOW), t2)
+        self.assertEqual((l.verify(t2), l.missing_reports(t2, [REPORT])), ([], []))
+        self.assertTrue(l.duplicate(t2, l.sim_entry(SIM)))
+
+    def test_score_needs_existing_prediction(self):
+        for ref in (0, 9):
+            with self.assertRaises(ValueError):
+                l.add_scores(two(), [{"ref": ref, "part": "sim"}], NOW)
+
+
 class ReportHorizon(unittest.TestCase):
     def test_unreadable_horizon_rejected(self):
         import test_tools

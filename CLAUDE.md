@@ -8,10 +8,10 @@
 
 **팀:** `trading-agents`(종목 분석과 리포트), `day-trader`(당일 확률표), `trendline`(추세선)
 
-**게시 절차:** 테스트와 검사를 통과한 뒤 `public/`과 `watchlist.json`만 커밋하고 main에 push한다. 2분쯤 뒤 앱에 반영된다. 이 저장소와 앱은 공개라서 키, 계좌, 보유 수량을 절대 넣지 않는다.
+**게시 절차:** 작업 전에 `git pull --ff-only`로 자동 채점 결과를 먼저 받는다. 테스트와 검사를 통과한 뒤 `public/`과 `watchlist.json`만 커밋하고 main에 push한다. 2분쯤 뒤 앱에 반영된다. 이 저장소와 앱은 공개라서 키, 계좌, 보유 수량을 절대 넣지 않는다.
 
-**예측 장부:** 리포트와 팀이 제안한 확률표는 `tools/ledger.py`로 `public/ledger/log.jsonl`에 남긴다. 옛 줄은 고치거나 지우지 않는다. 사용자가 직접 준 가격은 기록하지 않는다. 채점은 `docs/scoring-rules.md`를 따른다.
+**예측 장부:** 리포트와 팀이 제안한 확률표는 `tools/ledger.py`로 `public/ledger/log.jsonl`에 남긴다. 옛 줄은 고치거나 지우지 않는다. 사용자가 직접 준 가격은 기록하지 않는다. 채점은 `docs/scoring-rules.md`를 따르며 GitHub가 장 마감 뒤 자동으로 한다. push가 거절되면 새로 받은 장부 뒤에 기록 명령을 다시 실행하고, 장부를 손으로 합치지 않는다.
 
-**테스트:** `python3 tests/test_tools.py`, `python3 tests/test_ledger.py`, `python3 tools/ledger.py check`, `sh tools/run.sh tests/test_engine.js`. 확률 계산을 바꾸면 `sh tools/run.sh tools/calibrate.js`로 실제 결과와 비교한다.
+**테스트:** `python3 tests/test_tools.py`, `python3 tests/test_ledger.py`, `python3 tools/ledger.py check`, `sh tools/run.sh tests/test_engine.js`, `sh tools/run.sh tests/test_score.js`. 확률 계산을 바꾸면 `sh tools/run.sh tools/calibrate.js`로 실제 결과와 비교한다.
 
 **하지 않는 것:** 주문, 송금, 개인 맞춤 투자 자문.

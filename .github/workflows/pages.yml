@@ -8,14 +8,30 @@ on:
 permissions: {contents: read, pages: write, id-token: write}
 concurrency: {group: pages, cancel-in-progress: false}
 jobs:
+  score:  # 채점 결과를 장부에 남긴다. 저장소에 쓸 수 있는 것은 이 작업뿐이다
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: {contents: write}
+    steps:
+      - uses: actions/checkout@v7
+        with: {ref: main, fetch-depth: 0}
+      - run: python3 tests/test_ledger.py && sh tools/run.sh tests/test_score.js
+      - run: python3 tools/fetch_data.py || echo "::warning::시세를 받지 못해 채점을 다음으로 미룹니다"
+      - run: python3 tools/ledger.py score
+      - run: |
+          git add public/ledger/log.jsonl
+          git diff --cached --quiet && exit 0
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m '예측 채점'
+          git push origin HEAD:main || echo "::warning::그사이 저장소가 바뀌어 채점을 다음으로 미룹니다"
   deploy:
+    needs: score
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: {name: github-pages, url: '${{ steps.d.outputs.page_url }}'}
     steps:
       - uses: actions/checkout@v7
-        with: {fetch-depth: 0}  # 장부를 과거 커밋과 비교하려면 전체 이력이 필요하다
-      - run: python3 tests/test_tools.py && python3 tests/test_ledger.py && sh tools/run.sh tests/test_engine.js && python3 tools/validate_report.py && python3 tools/ledger.py check
+        with: {ref: main, fetch-depth: 0}  # 방금 채점한 결과까지 받는다. 장부를 과거 커밋과 비교하려면 전체 이력이 필요하다
+      - run: python3 tests/test_tools.py && python3 tests/test_ledger.py && sh tools/run.sh tests/test_engine.js && sh tools/run.sh tests/test_score.js && python3 tools/validate_report.py && python3 tools/ledger.py check
       - run: python3 tools/fetch_data.py || echo "::warning::시세를 받지 못해 저장된 시세로 배포합니다"
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5

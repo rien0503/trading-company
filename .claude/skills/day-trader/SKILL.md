@@ -4,7 +4,7 @@ description: 데이트레이더 팀. 종목의 진입가를 주며 오늘 목표
 ---
 # 데이트레이더 팀
 
-1. `python3 tools/fetch_data.py 코드`로 시세를 새로 받는다.
+1. `git pull --ff-only`로 최신 장부를 받는다. `python3 tools/fetch_data.py 코드`로 시세를 새로 받는다.
 2. `public/reports/코드.json`이 있으면 `daytrade`와 결론을 읽는다. 진입가는 사용자가 준 값이 우선이다. 손절가를 안 줬으면 리포트 값, 그것도 없으면 가까운 지지선 아래로 제안하고 이유를 말한다.
 3. `sh tools/run.sh tools/cli.js sim 코드 진입가 손절가 3`. 손익비 기본값은 1:3이고 사용자가 바꾸면 그 값을 쓴다. 숫자를 직접 지어내지 않는다.
 4. **기록:** 리포트의 `daytrade` 가격을 그대로 쓴 1:3 계산만 `python3 tools/ledger.py sim 코드`로 장부에 남기고 게시 절차를 따른다. 사용자가 직접 준 가격은 실제 매수 단가일 수 있으므로 공개 장부, 커밋, 리포트 어디에도 남기지 않는다.

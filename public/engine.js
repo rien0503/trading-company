@@ -194,5 +194,96 @@
       gross, net: gross - (o.cost || 0), dayVol: Math.sqrt(variance), leftVol: Math.sqrt(steps.reduce((a, b) => a + b[2], 0)), session: s };
   }
 
-  root.Engine = { sma, ema, rsi, macd, bollinger, aggregate, autoTrendlines, sessionInfo, varianceProfile, dayVar, simulate, checkPrices };
+  // ---- 채점: docs/scoring-rules.md 1판. 아직 채점할 수 없으면 null ----
+  const DAY = 86400, WAIT_DAYS = 3, dayNo = s => Date.parse(s + 'T00:00:00Z') / 864e5, dayStr = n => new Date(n * 864e5).toISOString().slice(0, 10);
+  const atLeast = (a, b) => a >= b * (1 - 1e-9), atMost = (a, b) => a <= b * (1 + 1e-9);
+
+  function market(data, now) {
+    const [open, close] = HOURS[data.tz] || HOURS['America/New_York'], sec = ms => localNow(data.tz, ms) + ms % 60000 / 1000;
+    const local = sec(now), priced = sec(data.priceTime * 1000), days = {}, daily = {};
+    for (const b of data.m5) { const d = Math.floor(b[0] / DAY), m = b[0] % DAY / 60; if (m >= open && m < close) (days[d] ||= []).push(b); }
+    for (const b of data.daily) daily[b[0] / DAY] = b;
+    const all = [...new Set([...Object.keys(days), ...Object.keys(daily)].map(Number))].sort((a, b) => a - b), last = all[all.length - 1];
+    // 그날 시세가 마감까지 다 들어왔는가
+    const done = d => last > d || (last === d && priced >= d * DAY + close * 60 && local >= d * DAY + (close + 30) * 60);
+    const enough = d => (days[d] || []).length >= (close - open) / 10, waited = d => local >= (d + WAIT_DAYS) * DAY;
+    // 5분봉이 마감 전에 끊기면 나머지 시간을 일봉으로 만든 봉 하나로 채운다
+    const full = d => {
+      const m = days[d], b = daily[d], e = m[m.length - 1];
+      if (!b || e[0] + 300 >= d * DAY + close * 60) return m;
+      const hi = Math.max(...m.map(x => x[2])), lo = Math.min(...m.map(x => x[3]));
+      return [...m, [e[0] + 300, e[4], b[2] > hi ? b[2] : Math.max(e[4], b[4]), b[3] < lo ? b[3] : Math.min(e[4], b[4]), b[4], 0]];
+    };
+    return { open, all, daily, done, enough, waited, full, sec };
+  }
+
+  function scoreSim(data, e, now) {
+    const m = market(data, now), day = m.all.find(d => d >= dayNo(e.session.date));
+    if (day === undefined || !m.done(day)) return null;
+    const date = dayStr(day), wait = why => m.waited(day) ? { status: 'void', date, reason: why } : null;
+    if (!m.daily[day] || !m.enough(day)) return wait('그날 시세가 모자람');
+    const from = m.sec(Date.parse(e.at)), bars = m.full(day).filter(b => b[0] >= from);
+    if (!bars.length) return wait('기록 뒤 남은 시세가 없음');
+    const entry = bars[0][1], target = entry * e.target / e.entry, stop = entry * e.stop / e.entry;
+    let status = 'none', exit = m.daily[day][4];
+    for (const b of bars) {
+      if (atMost(b[3], stop)) { status = 'stop'; exit = stop; break; }
+      if (atLeast(b[2], target)) { status = 'target'; exit = target; break; }
+    }
+    return { status, date, entry, exit, net: exit / entry - 1 - e.cost,
+      brier: e.windows.map(w => ({ days: w.days, score: ['target', 'stop', 'none'].reduce((a, k) => a + (w[k] - (k === status ? 1 : 0)) ** 2, 0) })) };
+  }
+
+  // 액면분할: 기준일 종가가 기록한 가격의 몇 배나 몇 분의 1로 바뀌었는지
+  function splitFactor(m, r) {
+    const b = m.daily[dayNo(r.asOf)], f = b ? b[4] / r.price : 1;
+    return f > 1.4 ? Math.round(f) : f < 1 / 1.4 ? 1 / Math.round(1 / f) : 1;
+  }
+
+  function scorePlan(data, e, now) {
+    const m = market(data, now), r = e.report, f = splitFactor(m, r), end = dayNo(e.deadline), from = m.sec(Date.parse(e.at));
+    const limit = r.plan.entry[1] * f, target = r.plan.target * f, stop = r.plan.stop * f, cost = data.currency === 'KRW' ? 0.0023 : 0.002;
+    const group = r.verdict === '매도 우위' ? '다시 살 조건' : '매수 계획';
+    let entry = null, entryDate = null, close = null, date = null;
+    const out = (status, exit) => ({ status, group, date, ...(entry === null ? {} : { entry, entryDate, exit, exitDate: date, net: exit / entry - 1 - cost }) });
+    for (const day of m.all.filter(d => d >= Math.floor(from / DAY) && d <= end)) {
+      if (!m.done(day)) return null;
+      if (!m.enough(day) && !m.waited(day)) return null;
+      if (!m.enough(day) && !m.daily[day]) continue;
+      const bars = m.enough(day) ? m.full(day) : [[day * DAY + m.open * 60, ...m.daily[day].slice(1)]];
+      for (const b of bars) {
+        if (b[0] < from) continue;
+        date = dayStr(day); close = b[4];
+        let targetCounts = true;
+        if (entry === null) {
+          if (atMost(b[1], stop)) return { ...out('noentry'), reason: '진입 전에 손절가 아래에서 시작' };
+          if (atMost(b[1], limit)) entry = b[1];
+          else if (atMost(b[3], limit)) { entry = limit; targetCounts = false; }
+          else continue;
+          entryDate = date;
+        } else if (atMost(b[1], stop)) return out('stop', b[1]);
+        if (atMost(b[3], stop)) return out('stop', stop);
+        if (targetCounts && atLeast(b[2], target)) return out('target', target);
+      }
+    }
+    if (!m.done(end)) return null;
+    if (close === null) return { status: 'void', group, date: e.deadline, reason: '기간 안의 시세가 없음' };
+    return entry === null ? { ...out('noentry'), reason: '기한까지 진입 가격에 닿지 않음' } : out('none', close);
+  }
+
+  function scoreStance(data, e, now) {
+    const m = market(data, now), r = e.report, asOf = dayNo(r.asOf), end = dayNo(e.deadline);
+    if (!m.done(end)) return null;
+    const after = data.daily.filter(b => b[0] / DAY > asOf && b[0] / DAY <= end), hist = data.daily.filter(b => b[0] / DAY <= asOf).slice(-61);
+    if (!after.length || hist.length < 61) return { status: 'void', date: e.deadline, reason: '일봉이 모자람' };
+    let weekdays = 0;
+    for (let d = asOf + 1; d <= end; d++) if (![0, 6].includes((d + 4) % 7)) weekdays++;
+    const dayMove = Math.sqrt(hist.slice(1).reduce((a, b, i) => a + Math.log(b[4] / hist[i][4]) ** 2, 0) / 60), band = 0.43 * dayMove * Math.sqrt(weekdays);
+    const b = after[after.length - 1], change = b[4] / (r.price * splitFactor(m, r)) - 1, outcome = change >= band ? '긍정' : change <= -band ? '부정' : '중립';
+    const said = { '매수 우위': '긍정', '매도 우위': '부정', '중립': '중립' }[r.verdict];
+    return { status: 'scored', date: dayStr(b[0] / DAY), close: b[4], change, band, outcome,
+      staff: r.analysts.map(a => ({ role: a.role, stance: a.stance, hit: a.stance === outcome })), verdict: { said: r.verdict, hit: said === outcome }, conviction: r.conviction };
+  }
+
+  root.Engine = { sma, ema, rsi, macd, bollinger, aggregate, autoTrendlines, sessionInfo, varianceProfile, dayVar, simulate, checkPrices, scoreSim, scorePlan, scoreStance };
 })(globalThis);
