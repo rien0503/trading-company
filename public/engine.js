@@ -108,7 +108,11 @@
     const [open, close] = HOURS[tz] || HOURS['America/New_York'];
     const t = localNow(tz, ms), day = Math.floor(t / 86400), min = (t % 86400) / 60, wd = (day + 4) % 7;
     const live = wd > 0 && wd < 6 && min >= open && min < close;
-    return { live, day, open, close, startMin: live ? min : open, leftMin: live ? close - min : close - open };
+    // 계산 대상 거래일: 마감 뒤나 주말이면 다음 평일
+    let next = day + (min >= close ? 1 : 0);
+    while ([0, 6].includes((next + 4) % 7)) next++;
+    const date = new Date(next * 864e5).toISOString().slice(0, 10);
+    return { live, day, date, open, close, startMin: live ? min : open, leftMin: live ? close - min : close - open };
   }
 
   // 5분 칸마다 하루 변동(분산)의 몇 %가 나오는지. 장 초반과 마감에 크게 움직이는 모양을 반영한다

@@ -14,7 +14,8 @@ jobs:
     environment: {name: github-pages, url: '${{ steps.d.outputs.page_url }}'}
     steps:
       - uses: actions/checkout@v7
-      - run: python3 tests/test_tools.py && sh tools/run.sh tests/test_engine.js && python3 tools/validate_report.py
+        with: {fetch-depth: 0}  # 장부를 과거 커밋과 비교하려면 전체 이력이 필요하다
+      - run: python3 tests/test_tools.py && python3 tests/test_ledger.py && sh tools/run.sh tests/test_engine.js && python3 tools/validate_report.py && python3 tools/ledger.py check
       - run: python3 tools/fetch_data.py || echo "::warning::시세를 받지 못해 저장된 시세로 배포합니다"
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5

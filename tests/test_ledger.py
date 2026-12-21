@@ -1,0 +1,90 @@
+import json, pathlib, sys, unittest
+sys.path.insert(0, str(pathlib.Path(__file__).parent.parent / "tools"))
+import ledger as l
+import validate_report as v
+
+NOW = "2026-12-21T17:00:00+00:00"
+REPORT = {"symbol": "A", "asOf": "2026-12-21", "horizon": "4~8주", "price": 100, "verdict": "매수 우위",
+          "daytrade": {"entry": 100, "stop": 99}}
+SIM = {"symbol": "A", "name": "A", "price": 100, "entry": 100, "stop": 99, "target": 103, "session": {"date": "2026-12-22"}, "windows": []}
+
+
+def two():
+    t = l.add("", l.report_entry(REPORT, "solo"), NOW)
+    return l.add(t, l.sim_entry(SIM), NOW)
+
+
+class Chain(unittest.TestCase):
+    def test_add_numbers_links_and_keeps_old_lines(self):
+        one = l.add("", l.report_entry(REPORT, "solo"), NOW)
+        t = l.add(one, l.sim_entry(SIM), NOW)
+        a, b = map(json.loads, t.splitlines())
+        self.assertTrue(t.startswith(one))
+        self.assertEqual([a["no"], b["no"], b["prev"]], [1, 2, a["hash"]])
+        self.assertEqual(a["report"], REPORT)
+        self.assertEqual(l.verify(t), [])
+        self.assertEqual(l.verify(""), [])
+
+    def test_changed_removed_reordered_broken(self):
+        t = two(); a, b = t.splitlines(True)
+        for bad in (t.replace("매수 우위", "매도 우위"), b, b + a, a + "{깨짐\n", a + "3\n", t.rstrip("\n")):
+            self.assertTrue(l.verify(bad), bad)
+
+    def test_history_catches_cut_tail_and_full_rewrite(self):
+        t = two()
+        self.assertEqual(l.history_errors(t, [t, t.splitlines(True)[0]]), [])
+        self.assertTrue(l.history_errors(t.splitlines(True)[0], [t]))
+        self.assertTrue(l.history_errors(l.add("", l.sim_entry(SIM), NOW), [t]))
+
+    def test_add_refuses_broken_log(self):
+        with self.assertRaises(ValueError):
+            l.add(two().replace("매수 우위", "매도 우위"), l.sim_entry(SIM), NOW)
+
+
+class Entries(unittest.TestCase):
+    def test_deadline(self):
+        self.assertEqual(l.deadline("2026-12-21", "4~8주"), "2027-02-15")
+        self.assertEqual(l.deadline("2026-12-21", "10일"), "2026-12-31")
+        self.assertEqual(l.deadline("2026-12-21", "1~3개월"), "2027-03-21")
+        for bad in ("당분간", "", "0주"):
+            with self.assertRaises(ValueError):
+                l.deadline("2026-12-21", bad)
+
+    def test_report_missing_or_changed_after_record(self):
+        t = two()
+        self.assertEqual(l.missing_reports(t, [REPORT]), [])
+        self.assertTrue(l.missing_reports(t, [dict(REPORT, price=101)]))
+        self.assertTrue(l.missing_reports("", [REPORT]))
+
+    def test_duplicates(self):
+        t = two()
+        self.assertTrue(l.duplicate(t, l.report_entry(REPORT, "solo")))
+        self.assertTrue(l.duplicate(t, l.sim_entry(SIM)))
+        self.assertFalse(l.duplicate(t, l.sim_entry(dict(SIM, session={"date": "2026-12-23"}))))
+
+    def test_old_daytrade_price_refused(self):
+        with self.assertRaises(ValueError):
+            l.sim_entry(dict(SIM, price=104))
+
+    def test_correction(self):
+        t = two()
+        e = l.correction_entry(t, 1, "오타")
+        self.assertEqual((e["type"], e["ref"], e["reason"]), ("correction", 1, "오타"))
+        for no, why in ((3, "x"), (0, "x"), (1, " ")):
+            with self.assertRaises(ValueError):
+                l.correction_entry(t, no, why)
+
+    def test_unknown_method(self):
+        with self.assertRaises(ValueError):
+            l.report_entry(REPORT, "모름")
+
+
+class ReportHorizon(unittest.TestCase):
+    def test_unreadable_horizon_rejected(self):
+        import test_tools
+        r = test_tools.Report().good(); r["horizon"] = "당분간"
+        self.assertTrue(any("기간" in e for e in v.check(r)))
+
+
+if __name__ == "__main__":
+    unittest.main()

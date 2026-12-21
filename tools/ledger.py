@@ -1,0 +1,164 @@
+#!/usr/bin/env python3
+"""예측 장부. 줄을 추가할 수만 있고, 옛 줄이 바뀌면 검사에서 걸린다.
+사용: python3 tools/ledger.py report 종목코드 agents|solo   (agents: 역할마다 별도 에이전트, solo: 혼자 모든 역할)
+      python3 tools/ledger.py sim 종목코드                  (리포트의 daytrade 가격만 쓴다)
+      python3 tools/ledger.py correct 번호 "이유"
+      python3 tools/ledger.py check
+대표가 직접 준 가격은 공개 저장소에 남기지 않으므로 가격을 입력받지 않는다."""
+import datetime, hashlib, json, pathlib, re, subprocess, sys
+
+ROOT = pathlib.Path(__file__).parent.parent
+REL = "public/ledger/log.jsonl"
+LOG = ROOT / REL
+REPORTS = ROOT / "public" / "reports"
+METHODS = {"agents": "역할마다 별도 에이전트", "solo": "Claude 하나가 모든 역할을 맡음"}
+DAYS = {"일": 1, "주": 7, "개월": 30}
+
+
+def digest(entry):
+    body = {k: x for k, x in entry.items() if k != "hash"}
+    return hashlib.sha256(json.dumps(body, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def entries(text):
+    return [json.loads(x) for x in text.splitlines()]
+
+
+def verify(text):
+    errs, prev = [], ""
+    if text and not text.endswith("\n"):
+        errs.append("장부의 마지막 줄이 끝나지 않음")
+    for i, line in enumerate(text.splitlines(), 1):
+        try:
+            e = json.loads(line)
+            good = e["no"] == i and e["prev"] == prev and e["hash"] == digest(e)
+        except (ValueError, KeyError, TypeError):
+            good = False
+        if not good:
+            return errs + [f"장부 {i}번째 줄이 바뀌었거나 빠졌음"]
+        prev = e["hash"]
+    return errs
+
+
+def add(text, entry, now):
+    errs = verify(text)
+    if errs:
+        raise ValueError(errs[0])
+    old = entries(text)
+    e = {"no": len(old) + 1, "at": now, **entry, "prev": old[-1]["hash"] if old else ""}
+    e["hash"] = digest(e)
+    return text + json.dumps(e, ensure_ascii=False, separators=(",", ":")) + "\n"
+
+
+def history_errors(text, olds):
+    """마지막 줄을 지우거나 장부를 통째로 다시 쓴 경우는 줄 연결만으로 알 수 없어 옛 장부와 비교한다"""
+    return [] if all(text.startswith(o) for o in olds) else ["과거에 저장한 장부와 내용이 다름"]
+
+
+def deadline(as_of, horizon):
+    m = re.search(r"(\d+)\s*(개월|주|일)$", horizon.strip())
+    if not m or int(m[1]) == 0:
+        raise ValueError(f"기간을 읽을 수 없음: '{horizon}' (예: 4~8주)")
+    return str(datetime.date.fromisoformat(as_of) + datetime.timedelta(days=int(m[1]) * DAYS[m[2]]))
+
+
+def report_entry(r, method):
+    if method not in METHODS:
+        raise ValueError("작성 방식은 agents 또는 solo")
+    return {"type": "report", "symbol": r["symbol"], "method": METHODS[method],
+            "deadline": deadline(r["asOf"], r["horizon"]), "report": r}
+
+
+def sim_entry(s):
+    if abs(s["entry"] / s["price"] - 1) >= 0.03:
+        raise ValueError(f"제안 진입가 {s['entry']}가 현재가 {s['price']}와 3% 이상 다름. 새로 분석한 뒤 기록")
+    return {"type": "sim", **s}
+
+
+def correction_entry(text, no, reason):
+    if not 1 <= no <= len(entries(text)) or not reason.strip():
+        raise ValueError("있는 번호와 이유가 필요함")
+    return {"type": "correction", "ref": no, "reason": reason}
+
+
+def latest_reports(text):
+    return {e["symbol"]: e["report"] for e in entries(text) if e["type"] == "report"}
+
+
+def missing_reports(text, reports):
+    last = latest_reports(text)
+    return [f"{r['symbol']}: 리포트가 장부에 기록되지 않음" for r in reports if last.get(r["symbol"]) != r]
+
+
+def duplicate(text, entry):
+    if entry["type"] == "report":
+        return latest_reports(text).get(entry["symbol"]) == entry["report"]
+    key = lambda e: (e["symbol"], e["session"]["date"], e["entry"], e["stop"], e["target"])
+    return any(e["type"] == "sim" and key(e) == key(entry) for e in entries(text))
+
+
+def git(*a):
+    return subprocess.run(["git", "-C", str(ROOT), *a], capture_output=True, text=True, encoding="utf-8")
+
+
+def committed():
+    log = git("log", "--format=%H", "--", REL)
+    if log.returncode:
+        raise ValueError("git 이력을 읽을 수 없음")
+    shown = [git("show", f"{h}:{REL}") for h in log.stdout.split()]
+    return [s.stdout for s in shown if s.returncode == 0]  # 삭제한 커밋에는 파일이 없다
+
+
+def simulate(symbol):
+    p = subprocess.run(["sh", str(ROOT / "tools" / "run.sh"), "tools/cli.js", "simjson", symbol, *daytrade(symbol)],
+                       capture_output=True, text=True, encoding="utf-8")
+    if p.returncode:
+        raise ValueError("확률 계산 실패: " + (p.stderr or p.stdout).strip()[-300:])
+    return json.loads(p.stdout)
+
+
+def load_report(symbol):
+    p = REPORTS / f"{symbol}.json"
+    if not p.exists():
+        raise ValueError(f"{symbol} 리포트가 없음")
+    return json.loads(p.read_text(encoding="utf-8"))
+
+
+def daytrade(symbol):
+    d = load_report(symbol)["daytrade"]
+    return [str(d["entry"]), str(d["stop"])]
+
+
+def main(a):
+    text = LOG.read_text(encoding="utf-8") if LOG.exists() else ""
+    errs = verify(text) + history_errors(text, committed())
+    if errs:
+        raise ValueError("; ".join(errs))
+    if a == ["check"]:
+        errs = missing_reports(text, [load_report(p.stem) for p in sorted(REPORTS.glob("*.json")) if p.name != "index.json"])
+        if errs:
+            raise ValueError("; ".join(errs))
+        print(f"장부 {len(entries(text))}줄 정상")
+        return
+    if len(a) == 3 and a[0] == "report":
+        e = report_entry(load_report(a[1]), a[2])
+    elif len(a) == 2 and a[0] == "sim":
+        e = sim_entry(simulate(a[1]))
+    elif len(a) == 3 and a[0] == "correct" and a[1].isdigit():
+        e = correction_entry(text, int(a[1]), a[2])
+    else:
+        raise ValueError(__doc__)
+    if e["type"] != "correction" and duplicate(text, e):
+        print("이미 기록되어 있어 추가하지 않음")
+        return
+    text = add(text, e, datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"))
+    LOG.parent.mkdir(parents=True, exist_ok=True)
+    LOG.write_text(text, encoding="utf-8")
+    print(f"장부 {len(entries(text))}번으로 기록")
+
+
+if __name__ == "__main__":
+    try:
+        main(sys.argv[1:])
+    except ValueError as err:
+        sys.exit(str(err))

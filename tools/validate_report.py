@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """리포트 검사 후 목록 갱신. 사용: python3 tools/validate_report.py"""
 import json, pathlib, sys
+from ledger import deadline
 
 DIR = pathlib.Path(__file__).parent.parent / "public" / "reports"
 ANALYSTS = ["기술적 분석", "펀더멘털 분석", "뉴스 분석", "수급·심리 분석"]
@@ -18,6 +19,10 @@ def check(r):
         e.append("verdict 값이 잘못됨")
     if not 0 <= r["conviction"] <= 100:
         e.append("conviction은 0~100")
+    try:
+        deadline(r["asOf"], r["horizon"])
+    except ValueError as x:
+        e.append(str(x))
     lo, hi = r["plan"]["entry"]
     if not r["plan"]["stop"] < lo <= hi < r["plan"]["target"]:
         e.append("가격 순서는 손절 < 진입 < 목표여야 함")

@@ -27,6 +27,13 @@ ok('마감 뒤는 전체', E.sessionInfo('Asia/Seoul', t('2026-12-22T08:00:00Z')
 ok('주말은 휴장', !E.sessionInfo('Asia/Seoul', t('2026-12-20T03:00:00Z')).live);
 ok('뉴욕 서머타임', E.sessionInfo('America/New_York', t('2026-07-06T13:30:00Z')).live && !E.sessionInfo('America/New_York', t('2026-12-21T13:30:00Z')).live);
 
+const date = (tz, s) => E.sessionInfo(tz, t(s)).date;
+ok('개장 전은 오늘', date('Asia/Seoul', '2026-12-21T17:00:00Z') === '2026-12-22');
+ok('장중은 오늘', date('Asia/Seoul', '2026-12-22T05:30:00Z') === '2026-12-22');
+ok('마감 뒤는 다음 날', date('Asia/Seoul', '2026-12-22T08:00:00Z') === '2026-12-23');
+ok('금요일 마감 뒤와 주말은 월요일', ['2026-12-18T08:00:00Z', '2026-12-19T03:00:00Z', '2026-12-20T03:00:00Z'].every(x => date('Asia/Seoul', x) === '2026-12-21'));
+ok('뉴욕은 현지 날짜', date('America/New_York', '2026-12-22T01:00:00Z') === '2026-12-22' && date('America/New_York', '2026-12-21T20:00:00Z') === '2026-12-21');
+
 // 하루 고저 폭이 일정한 가짜 시장
 const daily = Array.from({ length: 130 }, (_, i) => [i * 86400, 100, 102, 98, 100, 1]);
 const mk = { tz: 'Asia/Seoul', daily, m5: [] }, base = { now: t('2026-12-22T08:00:00Z'), window: 60, entry: 100, seed: 7 };
