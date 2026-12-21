@@ -285,5 +285,31 @@
       staff: r.analysts.map(a => ({ role: a.role, stance: a.stance, hit: a.stance === outcome })), verdict: { said: r.verdict, hit: said === outcome }, conviction: r.conviction };
   }
 
-  root.Engine = { sma, ema, rsi, macd, bollinger, aggregate, autoTrendlines, sessionInfo, varianceProfile, dayVar, simulate, checkPrices, scoreSim, scorePlan, scoreStance };
+  // 성적표: 장부 전체를 모아 센다. 판정 불가와 아직 채점하지 않은 예측은 평균에 넣지 않는다
+  function scorecard(log) {
+    const mean = v => v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
+    const items = log.filter(e => e.type === 'sim' || e.type === 'report').map(entry => ({ entry,
+      scores: Object.fromEntries(log.filter(s => s.type === 'score' && s.ref === entry.no).map(s => [s.part, s])),
+      corrections: log.filter(c => c.type === 'correction' && c.ref === entry.no).map(c => c.reason) })).reverse();
+    const all = items.filter(i => i.scores.sim), good = all.filter(i => i.scores.sim.status !== 'void'), n = good.length, days = {};
+    for (const i of good) for (const w of i.entry.windows) (days[w.days] ||= []).push({ ...w, brier: i.scores.sim.brier.find(b => b.days === w.days).score });
+    const real = k => n ? good.filter(i => i.scores.sim.status === k).length / n : null;
+    const sims = { n, void: all.length - n, net: mean(good.map(i => i.scores.sim.net)), real: { target: real('target'), stop: real('stop'), none: real('none') },
+      windows: Object.entries(days).map(([d, v]) => ({ days: +d, ...Object.fromEntries(['target', 'stop', 'none', 'brier'].map(k => [k, mean(v.map(x => x[k]))])) })) };
+    const plans = {}, staff = {}, bands = {}, verdict = { n: 0, hits: 0 };
+    const count = (o, hit) => { o.n++; if (hit) o.hits++; };
+    for (const { scores: { plan, stance } } of [...items].reverse()) {
+      if (plan) { const g = plans[plan.group] ||= { target: 0, stop: 0, none: 0, noentry: 0, void: 0, nets: [] }; g[plan.status]++; if (plan.net !== undefined) g.nets.push(plan.net); }
+      if (!stance || stance.status === 'void') continue;
+      for (const a of stance.staff) count(staff[a.role] ||= { role: a.role, n: 0, hits: 0 }, a.hit);
+      count(verdict, stance.verdict.hit);
+      const band = Math.min(90, Math.floor(stance.conviction / 10) * 10), b = bands[band] ||= { band, n: 0, hits: 0, all: [] };
+      count(b, stance.verdict.hit); b.all.push(stance.conviction);
+    }
+    for (const g of Object.values(plans)) { g.net = mean(g.nets); delete g.nets; }
+    return { items, sims, plans, staff: Object.values(staff), verdict, conviction: Object.values(bands).map(({ all, ...b }) => ({ ...b, said: mean(all) })),
+      scored: log.filter(e => e.type === 'score').length, pending: items.filter(i => i.entry.type === 'sim' ? !i.scores.sim : !i.scores.plan || !i.scores.stance).length };
+  }
+
+  root.Engine = { sma, ema, rsi, macd, bollinger, aggregate, autoTrendlines, sessionInfo, varianceProfile, dayVar, simulate, checkPrices, scoreSim, scorePlan, scoreStance, scorecard };
 })(globalThis);

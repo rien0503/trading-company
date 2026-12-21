@@ -12,6 +12,6 @@
 
 **확률 계산:** 최근 15/30/60/120일의 장중 변동 폭과 5분 단위 변동 모양으로 1만 번 계산합니다. 공휴일, 조기 폐장, 뉴스, 호가 공백은 반영하지 않습니다. `sh tools/run.sh tools/calibrate.js`로 과거 결과와 비교할 수 있습니다.
 
-**예측 장부:** 팀의 예측은 `public/ledger/log.jsonl`에 한 줄씩 쌓이고, 옛 기록이 바뀌면 배포가 멈춥니다.
+**예측 장부:** 팀의 예측은 `public/ledger/log.jsonl`에 한 줄씩 쌓이고, 옛 기록이 바뀌면 배포가 멈춥니다. 장 마감 뒤 자동으로 채점하고 앱의 성적표에 보여줍니다.
 
 차트: [TradingView Lightweight Charts](https://www.tradingview.com/) (Apache-2.0)

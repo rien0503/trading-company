@@ -73,5 +73,25 @@ ok('기한 전에는 기다린다', st(107, D[1]) === null);
 const hol = E.scoreStance(mk([...past, dbar(D[1], 107, 107, 107, 107), dbar('2026-12-28', 90, 90, 90, 90)], [], '2026-12-28T03:00:00Z'), rep(), ms('2026-12-28T03:10:00Z'));
 ok('기한이 휴장이면 그 전 거래일', hol.date === D[1] && hol.close === 107, hol);
 
+// 성적표 집계
+const W = (t, s, x) => [{ days: 15, target: t, stop: s, none: x }], sm = (no, w) => ({ no, type: 'sim', symbol: 'A', windows: w }), sc = (ref, part, o) => ({ type: 'score', ref, part, ...o });
+const rp = no => ({ no, type: 'report', symbol: 'A', report: {} });
+const stance = (hit1, hit2, conviction, vh) => ({ status: 'scored', staff: [{ role: '갑', hit: hit1 }, { role: '을', hit: hit2 }], verdict: { hit: vh }, conviction });
+const card = E.scorecard([sm(1, W(0.1, 0.6, 0.3)), sm(2, W(0.2, 0.5, 0.3)), sm(3, W(0.9, 0.1, 0)), sm(4, W(0.9, 0.1, 0)), rp(5), rp(6), rp(7),
+  { no: 8, type: 'correction', ref: 5, reason: '오타' },
+  sc(1, 'sim', { status: 'target', net: 0.04, brier: [{ days: 15, score: 0.2 }] }), sc(2, 'sim', { status: 'stop', net: -0.02, brier: [{ days: 15, score: 0.4 }] }), sc(3, 'sim', { status: 'void' }),
+  sc(5, 'plan', { status: 'target', group: '매수 계획', net: 0.1 }), sc(6, 'plan', { status: 'noentry', group: '매수 계획' }), sc(7, 'plan', { status: 'stop', group: '다시 살 조건', net: -0.1 }),
+  sc(5, 'stance', stance(true, false, 55, true)), sc(6, 'stance', stance(true, true, 58, false)), sc(7, 'stance', { status: 'void' })]);
+const w15 = card.sims.windows[0];
+ok('판정 불가와 채점 전은 평균에서 뺀다', card.sims.n === 2 && card.sims.void === 1 && near(card.sims.net, 0.01), card.sims);
+ok('예측 평균과 실제 비율', near(w15.target, 0.15) && near(w15.stop, 0.55) && near(w15.brier, 0.3) && card.sims.real.target === 0.5 && card.sims.real.none === 0, card.sims);
+ok('진입 안 함은 손익에서 뺀다', card.plans['매수 계획'].noentry === 1 && card.plans['매수 계획'].target === 1 && near(card.plans['매수 계획'].net, 0.1), card.plans);
+ok('다시 살 조건은 섞지 않는다', card.plans['다시 살 조건'].stop === 1 && card.plans['매수 계획'].stop === 0);
+ok('직원별 적중', JSON.stringify(card.staff) === '[{"role":"갑","n":2,"hits":2},{"role":"을","n":2,"hits":1}]', card.staff);
+ok('최종 결론과 확신도', card.verdict.n === 2 && card.verdict.hits === 1 && card.conviction.length === 1 && card.conviction[0].band === 50 && card.conviction[0].said === 56.5 && card.conviction[0].hits === 1, card.conviction);
+ok('최신순 목록과 정정, 대기 수', card.items[0].entry.no === 7 && card.items.find(i => i.entry.no === 5).corrections[0] === '오타' && card.pending === 1 && card.items.length === 7, card.pending);
+const none = E.scorecard([]);
+ok('빈 장부', none.items.length === 0 && none.sims.n === 0 && none.sims.net === null && none.staff.length === 0 && none.scored === 0);
+
 print(`${n - fails}/${n} 통과`);
 if (fails) throw new Error('테스트 실패');

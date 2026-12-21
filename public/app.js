@@ -15,7 +15,7 @@ const TF = { m5: '5분', m30: '30분', D: '일', W: '주' };
 const IND = { vol: '거래량', ma: '이동평균', bb: '볼린저밴드', rsi: 'RSI', macd: 'MACD', plan: '팀 가격선' };
 const MA_COL = ['#e08a00', '#0f9d8a', '#9b51e0', '#7b8492', '#c2568c'];
 const won = () => S.data.currency === 'KRW';
-const money = (x, unit = true) => (won() ? Math.round(x).toLocaleString('ko-KR') + (unit ? '원' : '') : (unit ? '$' : '') + x.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+const money = (x, unit = true, krw = won()) => (krw ? Math.round(x).toLocaleString('ko-KR') + (unit ? '원' : '') : (unit ? '$' : '') + x.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 const pct = (x, d = 1) => (100 * x).toFixed(d) + '%';
 const signed = (x, d = 2) => (x > 0 ? '+' : '') + pct(x, d);
 function tick(x) {
@@ -181,8 +181,67 @@ $('sim').onsubmit = ev => {
     '중립 가정에서는 평균 손익이 비용만큼 마이너스로 나오는 것이 정상이에요. 이 표는 방향을 맞히는 것이 아니라 변동성으로 도달 가능성을 재는 도구예요. 뉴스, 급등락, 호가 공백은 반영하지 않아요.'));
 };
 
+/* 성적표: 규칙은 docs/scoring-rules.md, 집계는 engine.js */
+const FEW = 20; // 이보다 적으면 실력으로 해석하지 않는다
+const watch = n => n < FEW ? [el('span', 'watch', '관찰 중')] : [];
+const dayText = s => { const [y, m, d] = s.split('-'); return `${+y === new Date().getFullYear() ? '' : y + '년 '}${+m}월 ${+d}일`; };
+const RESULT = { target: ['목표 도달', 'up'], stop: ['손절', 'down'], none: ['둘 다 미도달', 'dim'], noentry: ['진입 안 함', 'dim'], void: ['판정 불가', 'dim'] };
+function predCard({ entry: e, scores: { sim, plan, stance }, corrections }) {
+  const krw = /\.K[SQ]$/.test(e.symbol), cash = x => money(x, true, krw), r = e.report, name = e.name || r.name, lines = [];
+  const line = (t, c) => lines.push(el('p', c || '', t)), gain = s => s.net === undefined ? '' : ` · 비용 빼고 ${signed(s.net)}`;
+  let tag = ['채점 전', 'dim'];
+  if (e.type === 'sim') {
+    line(`진입 ${cash(e.entry)} · 목표 ${cash(e.target)} · 손절 ${cash(e.stop)}`, 'dim');
+    if (!sim) line(`${dayText(e.session.date)} 장 마감 뒤에 채점해요.`);
+    else { tag = RESULT[sim.status]; line(sim.status === 'void' ? sim.reason : `${dayText(sim.date)} 시가 ${cash(sim.entry)}에 진입한 것으로 계산${gain(sim)}`); }
+  } else {
+    const p = r.plan;
+    line(`${r.verdict} · 확신도 ${r.conviction} · 진입 ${money(p.entry[0], false, krw)}~${cash(p.entry[1])} · 목표 ${cash(p.target)} · 손절 ${cash(p.stop)}`, 'dim');
+    if (plan) { tag = plan.status === 'none' ? ['기한 종료', 'dim'] : RESULT[plan.status]; line(`가격 계획: ${plan.reason || `${dayText(plan.entryDate)} ${cash(plan.entry)} 진입, ${dayText(plan.exitDate)} ${cash(plan.exit)} 매도`}${gain(plan)}`); }
+    else line(`가격 계획: 목표나 손절에 닿거나 ${dayText(e.deadline)} 기한이 되면 채점해요.`);
+    if (!stance) line(`직원 입장: ${dayText(e.deadline)} 기한에 채점해요.`);
+    else if (stance.status === 'void') line(`직원 입장: ${stance.reason}`);
+    else line(`직원 입장: 가격이 ${signed(stance.change, 1)} 움직여 ‘${stance.outcome}’이 맞았어요. 맞힌 직원: ${stance.staff.filter(a => a.hit).map(a => a.role).join(', ') || '없음'}. 최종 결론은 ${stance.verdict.hit ? '맞았어요' : '틀렸어요'}.`);
+    line(`작성 방식: ${e.method}`, 'dim');
+  }
+  corrections.forEach(c => line(`정정: ${c}`));
+  const at = new Date(e.at).toLocaleString('ko-KR', { month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  return el('div', 'pred', null, el('header', '', null, el('h3', '', `${name} ${e.type === 'sim' ? '확률표' : '리포트'}`), el('span', tag[1], tag[0])), ...lines, el('p', 'dim', `장부 ${e.no}번 · ${at} 기록`));
+}
+async function drawScore() {
+  const box = $('v-score'), n = S.scoreLoad = (S.scoreLoad || 0) + 1;
+  if (!box.children.length) box.append(el('p', 'dim', '성적표를 불러오는 중이에요.'));
+  let log;
+  try { const r = await fetch('ledger/log.jsonl', { cache: 'no-cache' }); if (!r.ok) throw new Error(r.status); log = (await r.text()).split('\n').filter(Boolean).map(x => JSON.parse(x)); }
+  catch { if (n === S.scoreLoad) box.replaceChildren(el('h2', '', '회사 성적표'), el('p', 'err', '예측 장부를 불러오지 못했어요. 잠시 뒤 다시 열어 주세요.')); return; }
+  if (n !== S.scoreLoad) return;
+  const c = E.scorecard(log), out = [el('h2', '', '회사 성적표'), el('p', 'dim', `모든 종목 · 예측 ${c.items.length}건 · 채점 대기 ${c.pending}건`)];
+  const title = (t, k) => el('h2', '', t, ...watch(k)), hits = o => `${o.n}번 중 ${o.hits}번${o.n < FEW ? '' : ` (${pct(o.hits / o.n, 0)})`}`;
+  if (!c.scored) out.push(el('p', 'lead', '아직 채점한 예측이 없어요. 결과가 나오면 맞은 것과 틀린 것을 모두 여기에 보여드려요.'));
+  if (c.sims.n) {
+    const row = (cls, t, o, b) => el('tr', cls, null, el('th', '', t), ...['target', 'stop', 'none'].map(k => el('td', '', pct(o[k], 0))), el('td', '', b));
+    out.push(title('확률표: 예측과 실제', c.sims.n), el('table', 'tally', null, el('thead', '', null, el('tr', '', null, ...['', '목표 먼저', '손절 먼저', '미도달', '오차'].map(t => el('th', '', t)))),
+      el('tbody', '', null, row('real', `실제 ${c.sims.n}건`, c.sims.real, ''), ...c.sims.windows.map(w => row('', `${w.days}일 예측`, w, w.brier.toFixed(2))))),
+      el('p', 'dim lead', `예측이 실제와 비슷할수록 좋아요. 오차는 낮을수록 좋아요. 비용 뺀 평균 손익 ${signed(c.sims.net)}`));
+  }
+  if (c.sims.void) out.push(el('p', 'dim', `확률표 중 판정 불가 ${c.sims.void}건은 위 계산에서 뺐어요.`));
+  for (const [g, p] of Object.entries(c.plans)) {
+    const k = p.target + p.stop + p.none;
+    out.push(title(g === '매수 계획' ? '리포트의 가격 계획' : '매도 우위 리포트의 다시 살 조건', k), el('p', '', `목표 도달 ${p.target} · 손절 ${p.stop} · 기한 종료 ${p.none} · 진입 안 함 ${p.noentry}${p.void ? ` · 판정 불가 ${p.void}` : ''}`));
+    if (p.net !== null) out.push(el('p', 'dim', `진입한 ${k}건의 비용 뺀 평균 손익 ${signed(p.net)}`));
+  }
+  if (c.verdict.n) {
+    const who = (name, o) => el('div', 'who', null, el('header', '', null, el('h3', '', name), el('span', '', hits(o))));
+    out.push(title('직원별로 맞힌 횟수', c.verdict.n), ...c.staff.map(a => who(a.role, a)), who('포트폴리오 매니저의 결론', c.verdict),
+      title('확신도와 실제', c.verdict.n), ...c.conviction.map(b => who(`확신도 ${b.band}대 (평균 ${Math.round(b.said)})`, b)));
+  }
+  out.push(el('h2', '', '예측 목록'), ...c.items.map(predCard));
+  out.push(el('p', 'note', `한 번의 결과로는 운과 실력을 구분할 수 없어요. 같은 종류의 채점이 ${FEW}건보다 적으면 ‘관찰 중’으로 표시해요. 손익은 규칙대로 계산한 가상의 결과이며 실제 매매가 아니에요.`));
+  box.replaceChildren(...out);
+}
+
 /* 화면 */
-function show(v) { S.view = v; for (const k of ['chart', 'report', 'day']) $('v-' + k).hidden = k !== v; document.querySelectorAll('#tabs button').forEach(b => b.dataset.v === v ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')); scrollTo(0, 0); }
+function show(v) { S.view = v; if (v === 'score') drawScore(); for (const k of ['chart', 'report', 'day', 'score']) $('v-' + k).hidden = k !== v; document.querySelectorAll('#tabs button').forEach(b => b.dataset.v === v ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')); scrollTo(0, 0); }
 document.querySelectorAll('#tabs button').forEach(b => { b.onclick = () => show(b.dataset.v); });
 function rail() {
   const add = el('button', '', '+ 종목');
@@ -216,6 +275,7 @@ async function refresh() {
   if (document.hidden || !S.data || drawing || Date.now() - (S.checked || 0) < 60000) return;
   S.checked = Date.now(); const before = S.updated; await loadIndex();
   if (S.updated !== before && !drawing) open(S.data.symbol, true);
+  if (S.view === 'score') drawScore();
 }
 document.addEventListener('visibilitychange', refresh); setInterval(refresh, 300000);
 
