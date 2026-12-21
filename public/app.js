@@ -189,28 +189,49 @@ function rail() {
   add.onclick = () => ask('종목 추가', '종목 이름을 바꿔서 Claude에 붙여 넣으세요. 시세를 받아 목록에 넣어요.', '카카오를 관심종목에 추가해줘');
   $('rail').replaceChildren(...S.items.map(i => { const b = el('button', '', i.name); b.setAttribute('aria-pressed', i.symbol === S.data?.symbol); b.onclick = () => open(i.symbol); return b; }), add);
 }
-async function open(sym) {
-  const n = ++S.load; setDrawing(false);
+// keep: 앱으로 돌아왔을 때 시세만 새로 받고 보던 화면과 입력값은 그대로 둔다
+async function open(sym, keep) {
+  const n = ++S.load; if (!keep) setDrawing(false);
   try {
     const [d, r, w] = await Promise.all([getJSON(`data/${encodeURIComponent(sym)}.json`), S.reports.has(sym) ? maybe(`reports/${encodeURIComponent(sym)}.json`, null) : null, S.drawn.includes(sym) ? maybe(`drawings/${encodeURIComponent(sym)}.json`, []) : []]);
     if (n !== S.load) return;
     Object.assign(S, { data: d, report: r, drawings: w }); store.set('sym', sym);
-  } catch { if (n === S.load) $('name').textContent = '시세를 불러오지 못했어요. 새로고침해 주세요.'; return; }
+  } catch { if (n === S.load && !keep) $('name').textContent = '시세를 불러오지 못했어요. 새로고침해 주세요.'; return; }
   const d = S.data, prev = d.daily[d.daily.length - 2][4], ch = d.price / prev - 1;
   $('name').textContent = d.name; $('price').textContent = money(d.price);
   $('chg').textContent = `${ch > 0 ? '▲' : ch < 0 ? '▼' : ''} ${signed(ch)}`; $('chg').className = ch > 0 ? 'up' : ch < 0 ? 'down' : 'dim';
   $('stamp').textContent = `${d.symbol} · ${new Date(d.priceTime * 1000).toLocaleString('ko-KR', { month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' })} 시세`;
   const code = d.symbol.split('.')[0];
   $('tv').href = `https://www.tradingview.com/chart/?symbol=${won() ? 'KRX:' : ''}${code}`; $('toss').href = won() ? `https://www.tossinvest.com/stocks/A${code}` : 'https://www.tossinvest.com/';
-  rail(); drawChart(); drawReport(); resetDay();
+  rail(); drawChart(keep); drawReport(); if (keep) sess(); else resetDay();
 }
 toggles($('tfs'), TF, k => k === S.tf, k => { S.tf = k; store.set('tf', k); setDrawing(false); if (S.data) drawChart(); });
 toggles($('inds'), IND, k => S.inds.includes(k), k => { S.inds = S.inds.includes(k) ? S.inds.filter(x => x !== k) : [...S.inds, k]; store.set('inds', S.inds); if (S.data) drawChart(true); });
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => S.data && drawChart(true));
-(async () => {
-  show('chart');
+async function loadIndex() {
   const [i, r, w] = await Promise.all([maybe('data/index.json', { items: [] }), maybe('reports/index.json', []), maybe('drawings/index.json', [])]);
-  S.items = i.items; S.reports = new Set(r.map(x => x.symbol)); S.drawn = w;
+  if (i.items.length) Object.assign(S, { items: i.items, updated: i.updated, reports: new Set(r.map(x => x.symbol)), drawn: w });
+}
+async function refresh() {
+  if (document.hidden || !S.data || drawing || Date.now() - (S.checked || 0) < 60000) return;
+  S.checked = Date.now(); const before = S.updated; await loadIndex();
+  if (S.updated !== before && !drawing) open(S.data.symbol, true);
+}
+document.addEventListener('visibilitychange', refresh); setInterval(refresh, 300000);
+
+/* 홈 화면에 추가 안내: 이미 앱으로 열었거나 닫은 적이 있으면 보이지 않는다 */
+const asApp = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+function installTip(text, prompt) {
+  if (asApp || store.get('tip', false)) return;
+  $('install-t').textContent = text; $('install').hidden = false; $('install-go').hidden = !prompt;
+  $('install-go').onclick = () => { prompt.prompt(); $('install').hidden = true; };
+}
+$('install-x').onclick = () => { store.set('tip', true); $('install').hidden = true; };
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installTip('앱으로 설치하면 주소창 없이 전체 화면으로 열려요.', e); });
+if (/iPhone|iPad/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)) installTip('공유 버튼을 누르고 ‘홈 화면에 추가’를 고르세요. 홈 화면 아이콘으로 열면 주소창이 없어요.');
+
+(async () => {
+  show('chart'); await loadIndex();
   if (!S.items.length) { $('name').textContent = '시세를 불러오지 못했어요. 새로고침해 주세요.'; return; }
   const last = store.get('sym'); open(S.items.some(x => x.symbol === last) ? last : S.items[0].symbol);
 })();

@@ -5,17 +5,19 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
 <meta name="robots" content="noindex">
-<meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0f1216" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#000000">
+<meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="트레이딩 회사">
-<title>내 트레이딩 회사</title>
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="trading company">
+<title>trading company</title>
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="apple-touch-icon" href="icons/180.png">
-<link rel="icon" href="icons/192.png">
+<link rel="apple-touch-icon" href="icons/line-180.png">
+<link rel="icon" href="icons/line-192.png">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<div id="statusbar"></div>
 <header>
   <div class="rail" id="rail" role="group" aria-label="종목"></div>
   <div class="quote">
@@ -23,6 +25,7 @@
     <div class="px"><strong id="price"></strong><span id="chg"></span></div>
   </div>
 </header>
+<div id="install" hidden><p id="install-t"></p><div class="row"><button id="install-go" class="go" hidden>앱으로 설치</button><button id="install-x">닫기</button></div></div>
 <main>
   <section id="v-chart">
     <div class="row" id="tfs" role="group" aria-label="봉 간격"></div>
