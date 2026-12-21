@@ -35,6 +35,24 @@ class Parse(unittest.TestCase):
         r["chart"]["result"][0]["meta"].update(currency="USD", exchangeTimezoneName="America/New_York")
         self.assertEqual([b[0] % 86400 for b in f.parse(r, r)["m5"]], [34200, 34200])
 
+    def test_prev_uses_previous_close_when_contract_rolls(self):
+        # 선물은 만기가 바뀌면 직전 일봉이 옛 계약 값이라 등락률이 틀린다
+        daily = raw([DAY - 86400, DAY], [90, 100], [95, 107], [89, 99], [94, 105], [5, 40], 105)
+        five = raw([DAY], [100], [107], [99], [105], [40], 105)
+        self.assertEqual(f.parse(daily, five)["prev"], 94)
+        five["chart"]["result"][0]["meta"].update(previousClose=104)
+        daily["chart"]["result"][0]["meta"]["instrumentType"] = "FUTURE"
+        d = f.parse(daily, five)
+        self.assertEqual((d["prev"], d["kind"]), (104, "future"))
+
+    def test_tape_item(self):
+        r = raw([DAY], [100], [107], [99], [105], [40], 105)
+        r["chart"]["result"][0]["meta"].update(previousClose=100)
+        self.assertEqual(f.tape_item("^SOX", "반도체", r), {"symbol": "^SOX", "name": "반도체", "price": 105, "prev": 100})
+        del r["chart"]["result"][0]["meta"]["previousClose"]
+        with self.assertRaises(ValueError):
+            f.tape_item("^SOX", "반도체", r)
+
 
 class Report(unittest.TestCase):
     def good(self):

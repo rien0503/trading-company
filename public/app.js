@@ -15,7 +15,8 @@ const TF = { m5: '5분', m30: '30분', D: '일', W: '주' };
 const IND = { vol: '거래량', ma: '이동평균', bb: '볼린저밴드', rsi: 'RSI', macd: 'MACD', plan: '팀 가격선' };
 const MA_COL = ['#e08a00', '#0f9d8a', '#9b51e0', '#7b8492', '#c2568c'];
 const won = () => S.data.currency === 'KRW';
-const money = (x, unit = true, krw = won()) => (krw ? Math.round(x).toLocaleString('ko-KR') + (unit ? '원' : '') : (unit ? '$' : '') + x.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+const future = () => S.data.kind === 'future'; // 선물 가격은 달러가 아니라 지수 포인트다
+const money = (x, unit = true, krw) => { if (krw === undefined) { krw = won(); unit = unit && !future(); } return krw ? Math.round(x).toLocaleString('ko-KR') + (unit ? '원' : '') : (unit ? '$' : '') + x.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
 const pct = (x, d = 1) => (100 * x).toFixed(d) + '%';
 const signed = (x, d = 2) => (x > 0 ? '+' : '') + pct(x, d);
 function tick(x) {
@@ -157,7 +158,7 @@ function resetDay() {
   put('s-entry', near ? d.entry : tick(now)); put('s-stop', near ? d.stop : tick(now * 0.99)); $('s-k').value = '3'; $('s-cost').value = won() ? '0.23' : '0.2'; $('s-trend').value = '';
   retarget(); $('simout').replaceChildren(); sess();
 }
-function sess() { const s = E.sessionInfo(S.data.tz, Date.now()); $('sess').textContent = s.live ? `장중 · 마감까지 ${Math.floor(s.leftMin / 60)}시간 ${Math.round(s.leftMin % 60)}분` : '지금은 정규장이 아니라서 다음 정규장 하루 전체로 계산해요.'; }
+function sess() { $('sim').hidden = future(); if (future()) { $('sess').textContent = '선물은 거의 24시간 거래라 이 확률 계산을 쓸 수 없어요. 차트만 볼 수 있어요.'; return; } const s = E.sessionInfo(S.data.tz, Date.now()); $('sess').textContent = s.live ? `장중 · 마감까지 ${Math.floor(s.leftMin / 60)}시간 ${Math.round(s.leftMin % 60)}분` : '지금은 정규장이 아니라서 다음 정규장 하루 전체로 계산해요.'; }
 for (const id of ['s-entry', 's-stop', 's-k']) $(id).oninput = retarget;
 for (const id of ['s-entry', 's-stop', 's-target']) $(id).onchange = () => put(id, val(id));
 $('s-target').oninput = () => { const e = val('s-entry'), s = val('s-stop'), t = val('s-target'); if (t > e && e > s) $('s-k').value = String(Math.round(100 * (t - e) / (e - s)) / 100); };
@@ -243,6 +244,16 @@ async function drawScore() {
   box.replaceChildren(...out);
 }
 
+/* 전광판: 같은 묶음 2개를 이어 붙여 끊김 없이 돈다 */
+function drawTape() {
+  if (!S.tape?.length) return;
+  const at = new Date(S.updated).toLocaleString('ko-KR', { month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  const group = () => el('div', 'tape-g', null, ...S.tape.map(i => { const ch = i.price / i.prev - 1;
+    return el('span', '', null, el('b', '', i.name), ` ${money(i.price, false, false)} `, el('span', ch > 0 ? 'up' : ch < 0 ? 'down' : 'dim', `${ch > 0 ? '▲' : ch < 0 ? '▼' : ''} ${signed(ch)}`)); }), el('span', 'dim', `${at}에 받은 시세`));
+  const copy = group(); copy.setAttribute('aria-hidden', 'true');
+  $('tape').replaceChildren(el('div', 'tape-t', null, group(), copy));
+}
+
 /* 화면 */
 function show(v) { S.view = v; if (v === 'score') drawScore(); for (const k of ['chart', 'report', 'day', 'score']) $('v-' + k).hidden = k !== v; document.querySelectorAll('#tabs button').forEach(b => b.dataset.v === v ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')); scrollTo(0, 0); }
 document.querySelectorAll('#tabs button').forEach(b => { b.onclick = () => show(b.dataset.v); });
@@ -250,6 +261,8 @@ function rail() {
   const add = el('button', '', '+ 종목');
   add.onclick = () => ask('종목 추가', '종목 이름을 바꿔서 Claude에 붙여 넣으세요. 시세를 받아 목록에 넣어요.', '카카오를 관심종목에 추가해줘');
   $('rail').replaceChildren(...S.items.map(i => { const b = el('button', '', i.name); b.setAttribute('aria-pressed', i.symbol === S.data?.symbol); b.onclick = () => open(i.symbol); return b; }), add);
+  const box = $('rail'), on = box.querySelector('[aria-pressed=true]'); // 고른 종목이 화면 밖이면 보이게 민다
+  if (on && (on.offsetLeft < box.scrollLeft || on.offsetLeft + on.offsetWidth > box.scrollLeft + box.clientWidth)) box.scrollLeft = on.offsetLeft - 16;
 }
 // keep: 앱으로 돌아왔을 때 시세만 새로 받고 보던 화면과 입력값은 그대로 둔다
 async function open(sym, keep) {
@@ -259,12 +272,12 @@ async function open(sym, keep) {
     if (n !== S.load) return;
     Object.assign(S, { data: d, report: r, drawings: w }); store.set('sym', sym);
   } catch { if (n === S.load && !keep) $('name').textContent = '시세를 불러오지 못했어요. 새로고침해 주세요.'; return; }
-  const d = S.data, prev = d.daily[d.daily.length - 2][4], ch = d.price / prev - 1;
+  const d = S.data, prev = d.prev ?? d.daily[d.daily.length - 2][4], ch = d.price / prev - 1;
   $('name').textContent = d.name; $('price').textContent = money(d.price);
   $('chg').textContent = `${ch > 0 ? '▲' : ch < 0 ? '▼' : ''} ${signed(ch)}`; $('chg').className = ch > 0 ? 'up' : ch < 0 ? 'down' : 'dim';
   $('stamp').textContent = `${d.symbol} · ${new Date(d.priceTime * 1000).toLocaleString('ko-KR', { month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' })} 시세`;
   const code = d.symbol.split('.')[0];
-  $('tv').href = `https://www.tradingview.com/chart/?symbol=${won() ? 'KRX:' : ''}${code}`; $('toss').href = won() ? `https://www.tossinvest.com/stocks/A${code}` : 'https://www.tossinvest.com/';
+  $('tv').href = `https://www.tradingview.com/chart/?symbol=${d.symbol === 'NQ=F' ? 'CME_MINI:NQ1!' : (won() ? 'KRX:' : '') + code}`; $('toss').hidden = future(); $('toss').href = won() ? `https://www.tossinvest.com/stocks/A${code}` : 'https://www.tossinvest.com/';
   rail(); drawChart(keep); drawReport(); if (keep) sess(); else resetDay();
 }
 toggles($('tfs'), TF, k => k === S.tf, k => { S.tf = k; store.set('tf', k); setDrawing(false); if (S.data) drawChart(); });
@@ -272,7 +285,8 @@ toggles($('inds'), IND, k => S.inds.includes(k), k => { S.inds = S.inds.includes
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => S.data && drawChart(true));
 async function loadIndex() {
   const [i, r, w] = await Promise.all([maybe('data/index.json', { items: [] }), maybe('reports/index.json', []), maybe('drawings/index.json', [])]);
-  if (i.items.length) Object.assign(S, { items: i.items, updated: i.updated, reports: new Set(r.map(x => x.symbol)), drawn: w });
+  if (i.items.length) Object.assign(S, { items: i.items, updated: i.updated, tape: i.tape, reports: new Set(r.map(x => x.symbol)), drawn: w });
+  drawTape();
 }
 async function refresh() {
   if (document.hidden || !S.data || drawing || Date.now() - (S.checked || 0) < 60000) return;

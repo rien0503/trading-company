@@ -49,6 +49,7 @@ ok('마감 직전에는 미도달이 많다', late.none > 0.8, late.none);
 ok('뒤집힌 가격 거부', throws(() => E.simulate(mk, { ...base, target: 99, stop: 101 })));
 ok('빈 가격 거부', throws(() => E.simulate(mk, { ...base, target: NaN, stop: 99 })));
 ok('데이터 부족 거부', throws(() => E.simulate({ ...mk, daily: daily.slice(0, 20) }, { ...base, target: 103, stop: 99 })));
+ok('선물 거부', throws(() => E.simulate({ ...mk, kind: 'future' }, { ...base, target: 103, stop: 99 })));
 
 print(`${n - fails}/${n} 통과`);
 if (fails) throw new Error('테스트 실패');

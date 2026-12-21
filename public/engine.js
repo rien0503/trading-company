@@ -148,10 +148,14 @@
     return null;
   }
 
+  // 일봉은 하루 거의 24시간의 움직임인데 장 시간은 주식의 6시간 반으로 계산해서 확률이 크게 틀린다
+  const NO_FUTURES = '선물은 거의 24시간 거래라 이 확률 계산을 쓸 수 없어요. 차트만 볼 수 있어요.';
+
   // 매수 진입 기준. 방향은 가정하지 않는 것이 기본이고, trend=true면 그 기간의 평균 장중 등락을 더한다
   function simulate(data, o) {
     const err = checkPrices(o);
     if (err) throw new Error(err);
+    if (data.kind === 'future') throw new Error(NO_FUTURES);
     const s = sessionInfo(data.tz, o.now), paths = o.paths || 10000, rand = rng(o.seed || 1);
     const hist = data.daily.filter(b => !(s.live && b[0] / 86400 === s.day) && b[2] > b[3]).slice(-o.window);
     if (hist.length < o.window) throw new Error(`일봉이 ${o.window}일치보다 적어요.`);

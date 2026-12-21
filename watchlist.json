@@ -3,5 +3,16 @@
   {"symbol": "000660.KS", "name": "SK하이닉스"},
   {"symbol": "AAPL", "name": "애플"},
   {"symbol": "NVDA", "name": "엔비디아"},
-  {"symbol": "TSLA", "name": "테슬라"}
+  {"symbol": "TSLA", "name": "테슬라"},
+  {"symbol": "RGTI", "name": "리게티"},
+  {"symbol": "IREN", "name": "아이렌"},
+  {"symbol": "RKLB", "name": "로켓랩"},
+  {"symbol": "PLTR", "name": "팔란티어"},
+  {"symbol": "SPCX", "name": "스페이스X"},
+  {"symbol": "SOXL", "name": "SOXL 반도체 3배"},
+  {"symbol": "SOXS", "name": "SOXS 반도체 -3배"},
+  {"symbol": "IONQ", "name": "아이온큐"},
+  {"symbol": "DXYZ", "name": "데스티니테크100"},
+  {"symbol": "IBIT", "name": "비트코인 ETF"},
+  {"symbol": "NQ=F", "name": "나스닥100 선물"}
 ]

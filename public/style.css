@@ -4,7 +4,7 @@
 html{overscroll-behavior:none}
 body{margin:0;-webkit-tap-highlight-color:transparent;background:var(--bg);color:var(--ink);font:16px/1.6 -apple-system,"Apple SD Gothic Neo","Noto Sans KR",sans-serif;word-break:keep-all;overflow-wrap:anywhere;font-variant-numeric:tabular-nums;-webkit-text-size-adjust:100%}
 header,main{max-width:760px;margin:0 auto;padding:0 16px}
-header{padding-top:calc(10px + env(safe-area-inset-top))}
+header{padding-top:10px}
 main{padding-bottom:calc(92px + env(safe-area-inset-bottom))}
 h1{font-size:21px;line-height:1.3;margin:0}h2{font-size:16px;margin:26px 0 8px}h3{font-size:15px;margin:0}p{margin:0}
 .dim{color:var(--dim);font-size:13px}
@@ -15,6 +15,11 @@ button,summary,.quote{-webkit-user-select:none;user-select:none;-webkit-touch-ca
 button{min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:10px;background:var(--card);cursor:pointer;white-space:nowrap;touch-action:manipulation}
 button[aria-pressed=true],button.go{background:var(--on);color:var(--onink);border-color:var(--on)}
 :focus-visible{outline:2px solid var(--down);outline-offset:2px}
+.rail{position:relative}
+#tape{position:sticky;top:env(safe-area-inset-top);margin-top:env(safe-area-inset-top);height:36px;overflow:hidden;background:var(--card);border-bottom:1px solid var(--line);z-index:4;font-size:13px;line-height:35px;white-space:nowrap}
+.tape-t{display:flex;width:max-content;min-width:200%;animation:tape 28s linear infinite}.tape-g{flex:1 0 50%;display:flex;justify-content:space-around;gap:28px;padding-right:28px}
+#tape:hover .tape-t{animation-play-state:paused}@keyframes tape{to{transform:translateX(-50%)}}
+@media(prefers-reduced-motion:reduce){#tape{overflow-x:auto}.tape-t{animation:none;min-width:100%}.tape-g[aria-hidden]{display:none}}
 .rail,.row{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none}.rail::-webkit-scrollbar{display:none}
 .rail{margin:0 -16px;padding:2px 16px}.wrap{flex-wrap:wrap}
 .quote{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:16px 0 12px}

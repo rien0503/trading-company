@@ -5,6 +5,7 @@ import datetime, json, pathlib, ssl, sys, time, urllib.parse, urllib.request, zo
 ROOT = pathlib.Path(__file__).parent.parent
 OUT = ROOT / "public" / "data"
 URL = "https://query1.finance.yahoo.com/v8/finance/chart/{}?range={}&interval={}"
+TAPE = [("^IXIC", "나스닥"), ("NQ=F", "나스닥100 선물"), ("^SOX", "필라델피아 반도체")]  # 앱 맨 위 전광판
 TLS = ssl.create_default_context()
 if pathlib.Path("/etc/ssl/cert.pem").exists():  # python.org판 맥 파이썬에는 인증서 목록이 없다
     TLS.load_verify_locations("/etc/ssl/cert.pem")
@@ -32,7 +33,7 @@ def parse(raw_daily, raw_5m):
     """[현지 벽시계 시각(초), 시가, 고가, 저가, 종가, 거래량] 목록. 서머타임이 바뀌어도 9:30은 9:30이다.
     빈 값은 5분봉으로 복구하고, 안 되면 뺀다."""
     meta, daily = rows(raw_daily)
-    _, m5 = rows(raw_5m)
+    meta5, m5 = rows(raw_5m)
     tz = zoneinfo.ZoneInfo(meta["exchangeTimezoneName"])
     local = lambda t: t + int(datetime.datetime.fromtimestamp(t, tz).utcoffset().total_seconds())
     # 300초 단위가 아닌 봉은 야후가 끝에 붙이는 실시간 체결이라 뺀다
@@ -54,7 +55,31 @@ def parse(raw_daily, raw_5m):
     fix = lambda bars: [[b[0]] + [round(x, nd) for x in b[1:5]] + [b[5]] for b in bars]
     return {"currency": meta["currency"], "tz": meta["exchangeTimezoneName"],
             "price": meta.get("regularMarketPrice") or out[-1][4], "priceTime": meta["regularMarketTime"],
+            # 선물은 만기가 바뀌면 직전 일봉이 옛 계약 값이라, 야후가 따로 주는 전일 종가를 먼저 쓴다
+            "prev": meta5.get("previousClose") or (out[-2][4] if len(out) > 1 else None),
+            "kind": meta.get("instrumentType", "").lower(),
             "daily": fix(out), "m5": fix(m5)}
+
+
+
+def tape_item(symbol, name, raw):
+    m = raw["chart"]["result"][0]["meta"]
+    if not m.get("regularMarketPrice") or not m.get("previousClose"):
+        raise ValueError("현재가나 전일 종가가 없음")
+    return {"symbol": symbol, "name": name, "price": m["regularMarketPrice"], "prev": m["previousClose"]}
+
+
+def tape(old):
+    """전광판. 받지 못한 항목은 직전 값을 그대로 둔다"""
+    kept, out = {i["symbol"]: i for i in old}, []
+    for s, n in TAPE:
+        try:
+            out.append(tape_item(s, n, get(s, "1d", "5m")))
+        except Exception as e:
+            print(f"전광판 실패 {s}: {e}", file=sys.stderr)
+            if s in kept:
+                out.append(kept[s])
+    return out
 
 
 def main():
@@ -86,8 +111,9 @@ def main():
         p = OUT / f"{s}.json"
         if p.exists():
             d = json.loads(p.read_text())
-            index.append({"symbol": s, "name": n, "currency": d["currency"], "price": d["price"], "prev": d["daily"][-2][4]})
-    (OUT / "index.json").write_text(json.dumps({"updated": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"), "items": index}, ensure_ascii=False))
+            index.append({"symbol": s, "name": n, "currency": d["currency"], "price": d["price"], "prev": d.get("prev") or d["daily"][-2][4]})
+    old = json.loads((OUT / "index.json").read_text()) if (OUT / "index.json").exists() else {}
+    (OUT / "index.json").write_text(json.dumps({"updated": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"), "items": index, "tape": tape(old.get("tape", []))}, ensure_ascii=False))
     sys.exit(1 if len(failed) == len(wanted) else 0)
 
 
