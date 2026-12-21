@@ -50,6 +50,7 @@ ok('뒤집힌 가격 거부', throws(() => E.simulate(mk, { ...base, target: 99,
 ok('빈 가격 거부', throws(() => E.simulate(mk, { ...base, target: NaN, stop: 99 })));
 ok('데이터 부족 거부', throws(() => E.simulate({ ...mk, daily: daily.slice(0, 20) }, { ...base, target: 103, stop: 99 })));
 ok('선물 거부', throws(() => E.simulate({ ...mk, kind: 'future' }, { ...base, target: 103, stop: 99 })));
+ok('봉 마감까지 남은 초', E.barLeft(600, 60) === 60 && E.barLeft(637, 60) === 23 && E.barLeft(659.5, 60) === 1 && E.barLeft(637, 300) === 263);
 
 print(`${n - fails}/${n} 통과`);
 if (fails) throw new Error('테스트 실패');

@@ -320,5 +320,8 @@
       scored: log.filter(e => e.type === 'score').length, pending: items.filter(i => i.entry.type === 'sim' ? !i.scores.sim : !i.scores.plan || !i.scores.stance).length };
   }
 
-  root.Engine = { sma, ema, rsi, macd, bollinger, aggregate, autoTrendlines, sessionInfo, varianceProfile, dayVar, simulate, checkPrices, scoreSim, scorePlan, scoreStance, scorecard };
+  // 지금 만들어지는 봉이 끝날 때까지 남은 초. 끝나는 순간에는 새 봉의 전체 길이가 된다
+  const barLeft = (now, secs) => Math.ceil(secs - now % secs);
+
+  root.Engine = { barLeft, sma, ema, rsi, macd, bollinger, aggregate, autoTrendlines, sessionInfo, varianceProfile, dayVar, simulate, checkPrices, scoreSim, scorePlan, scoreStance, scorecard };
 })(globalThis);

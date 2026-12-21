@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>실시간 1분봉</title>
+<link rel="icon" href="/icon.png">
+<link rel="stylesheet" href="/style.css">
+<style>
+header,main{max-width:1100px}main{padding-bottom:24px}
+#box{position:relative}#chart{height:calc(100vh - 290px);min-height:320px}
+.bar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.left{font-size:15px;color:var(--dim)}.left b{font-size:28px;color:var(--ink);margin-left:8px;display:inline-block;min-width:76px;text-align:right}
+.left.soon b{color:var(--up)}
+#tag{position:absolute;right:1px;z-index:3;padding:0 7px;border-radius:0 0 4px 4px;font-size:12px;line-height:18px;color:#fff;pointer-events:none}
+</style>
+</head>
+<body>
+<header>
+  <div class="rail" id="rail" role="group" aria-label="종목"></div>
+  <div class="quote">
+    <div><h1 id="name">불러오는 중</h1><p id="stamp" class="dim"></p></div>
+    <div class="px"><strong id="price"></strong><span id="chg"></span></div>
+  </div>
+</header>
+<main>
+  <div class="bar"><div class="row" id="tfs" role="group" aria-label="봉 간격"></div><p class="left" id="left" role="timer"></p></div>
+  <p class="err" id="err" role="alert" hidden></p>
+  <div id="box"><div id="chart" aria-label="실시간 가격 차트"></div><span id="tag" hidden></span></div>
+  <p class="note">토스증권 시세로 이 맥에서만 열려요. 미국 주식은 일부 거래소의 체결 기준이에요. 시각은 모두 한국 시간이에요. 주문 기능은 없어요.</p>
+</main>
+<script src="/lightweight-charts.js"></script>
+<script src="/engine.js"></script>
+<script src="/live.js"></script>
+</body>
+</html>
