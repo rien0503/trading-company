@@ -194,7 +194,7 @@
       gross, net: gross - (o.cost || 0), dayVol: Math.sqrt(variance), leftVol: Math.sqrt(steps.reduce((a, b) => a + b[2], 0)), session: s };
   }
 
-  // ---- 채점: docs/scoring-rules.md 1판. 아직 채점할 수 없으면 null ----
+  // ---- 채점: docs/scoring-rules.md. 아직 채점할 수 없으면 null ----
   const DAY = 86400, WAIT_DAYS = 3, dayNo = s => Date.parse(s + 'T00:00:00Z') / 864e5, dayStr = n => new Date(n * 864e5).toISOString().slice(0, 10);
   const atLeast = (a, b) => a >= b * (1 - 1e-9), atMost = (a, b) => a <= b * (1 + 1e-9);
 
@@ -241,11 +241,15 @@
   }
 
   function scorePlan(data, e, now) {
-    const m = market(data, now), r = e.report, f = splitFactor(m, r), end = dayNo(e.deadline), from = m.sec(Date.parse(e.at));
+    const m = market(data, now), r = e.report, f = splitFactor(m, r), end = dayNo(e.deadline), cond = e.condition, from = m.sec(Date.parse(cond ? cond.at : e.at));
     const limit = r.plan.entry[1] * f, target = r.plan.target * f, stop = r.plan.stop * f, cost = data.currency === 'KRW' ? 0.0023 : 0.002;
     const group = r.verdict === '매도 우위' ? '다시 살 조건' : '매수 계획';
     let entry = null, entryDate = null, close = null, date = null;
     const out = (status, exit) => ({ status, group, date, ...(entry === null ? {} : { entry, entryDate, exit, exitDate: date, net: exit / entry - 1 - cost }) });
+    if (r.plan.condition && !(cond && cond.met)) {
+      if (cond) return { status: 'noentry', group, date: dayStr(Math.floor(from / DAY)), reason: '조건을 채우지 못함' };
+      return m.done(end) ? { status: 'noentry', group, date: e.deadline, reason: '기한까지 조건이 확인되지 않음' } : null;
+    }
     for (const day of m.all.filter(d => d >= Math.floor(from / DAY) && d <= end)) {
       if (!m.done(day)) return null;
       if (!m.enough(day) && !m.waited(day)) return null;
@@ -265,6 +269,7 @@
         if (atMost(b[3], stop)) return out('stop', stop);
         if (targetCounts && atLeast(b[2], target)) return out('target', target);
       }
+      if (entry === null && close !== null && r.plan.cancelBelow && close < r.plan.cancelBelow * f) return { ...out('noentry'), reason: '진입 전에 종가가 취소 가격 아래로 내려감' };
     }
     if (!m.done(end)) return null;
     if (close === null) return { status: 'void', group, date: e.deadline, reason: '기간 안의 시세가 없음' };
@@ -290,7 +295,7 @@
     const mean = v => v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
     const items = log.filter(e => e.type === 'sim' || e.type === 'report').map(entry => ({ entry,
       scores: Object.fromEntries(log.filter(s => s.type === 'score' && s.ref === entry.no).map(s => [s.part, s])),
-      corrections: log.filter(c => c.type === 'correction' && c.ref === entry.no).map(c => c.reason) })).reverse();
+      corrections: log.filter(c => c.type === 'correction' && c.ref === entry.no).map(c => c.reason), condition: log.find(c => c.type === 'condition' && c.ref === entry.no) })).reverse();
     const all = items.filter(i => i.scores.sim), good = all.filter(i => i.scores.sim.status !== 'void'), n = good.length, days = {};
     for (const i of good) for (const w of i.entry.windows) (days[w.days] ||= []).push({ ...w, brier: i.scores.sim.brier.find(b => b.days === w.days).score });
     const real = k => n ? good.filter(i => i.scores.sim.status === k).length / n : null;

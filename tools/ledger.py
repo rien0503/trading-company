@@ -3,6 +3,7 @@
 사용: python3 tools/ledger.py report 종목코드 agents|solo   (agents: 역할마다 별도 에이전트, solo: 혼자 모든 역할)
       python3 tools/ledger.py sim 종목코드                  (리포트의 daytrade 가격만 쓴다)
       python3 tools/ledger.py correct 번호 "이유"
+      python3 tools/ledger.py condition 번호 met|failed "근거"  (조건부 계획의 조건을 확인한 날 한 번만)
       python3 tools/ledger.py score                         (docs/scoring-rules.md대로 채점할 때가 된 예측을 채점)
       python3 tools/ledger.py check
 대표가 직접 준 가격은 공개 저장소에 남기지 않으므로 가격을 입력받지 않는다."""
@@ -13,6 +14,7 @@ REL = "public/ledger/log.jsonl"
 LOG = ROOT / REL
 REPORTS = ROOT / "public" / "reports"
 METHODS = {"agents": "역할마다 별도 에이전트", "solo": "Claude 하나가 모든 역할을 맡음"}
+RULES = 2  # docs/scoring-rules.md의 판. 표시가 없는 옛 기록은 1판
 DAYS = {"일": 1, "주": 7, "개월": 30}
 
 
@@ -66,20 +68,32 @@ def deadline(as_of, horizon):
 def report_entry(r, method):
     if method not in METHODS:
         raise ValueError("작성 방식은 agents 또는 solo")
-    return {"type": "report", "symbol": r["symbol"], "method": METHODS[method],
+    return {"type": "report", "rules": RULES, "symbol": r["symbol"], "method": METHODS[method],
             "deadline": deadline(r["asOf"], r["horizon"]), "report": r}
 
 
 def sim_entry(s):
     if abs(s["entry"] / s["price"] - 1) >= 0.03:
         raise ValueError(f"제안 진입가 {s['entry']}가 현재가 {s['price']}와 3% 이상 다름. 새로 분석한 뒤 기록")
-    return {"type": "sim", **s}
+    return {"type": "sim", "rules": RULES, **s}
 
 
 def correction_entry(text, no, reason):
     if not 1 <= no <= len(entries(text)) or not reason.strip():
         raise ValueError("있는 번호와 이유가 필요함")
     return {"type": "correction", "ref": no, "reason": reason}
+
+
+def condition_entry(text, no, met, reason):
+    old = entries(text)
+    target = next((e for e in old if e["no"] == no and e["type"] == "report"), None)
+    if not target or not target["report"]["plan"].get("condition"):
+        raise ValueError(f"{no}번은 조건부 계획이 있는 리포트가 아님")
+    if met not in ("met", "failed") or not reason.strip():
+        raise ValueError("met 또는 failed와 근거가 필요함")
+    if any(e.get("ref") == no and (e["type"] == "condition" or e.get("part") == "plan") for e in old):
+        raise ValueError(f"{no}번은 이미 조건을 기록했거나 채점이 끝남")
+    return {"type": "condition", "ref": no, "met": met == "met", "reason": reason}
 
 
 def latest_reports(text):
@@ -166,11 +180,13 @@ def main(a):
         e = report_entry(load_report(a[1]), a[2])
     elif len(a) == 2 and a[0] == "sim":
         e = sim_entry(run_js("tools/cli.js", "simjson", a[1], *daytrade(a[1])))
+    elif len(a) == 4 and a[0] == "condition" and a[1].isdigit():
+        e = condition_entry(text, int(a[1]), a[2], a[3])
     elif len(a) == 3 and a[0] == "correct" and a[1].isdigit():
         e = correction_entry(text, int(a[1]), a[2])
     else:
         raise ValueError(__doc__)
-    if e["type"] != "correction" and duplicate(text, e):
+    if e["type"] in ("report", "sim") and duplicate(text, e):
         print("이미 기록되어 있어 추가하지 않음")
         return
     text = add(text, e, now)

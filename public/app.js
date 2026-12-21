@@ -132,6 +132,7 @@ function drawReport() {
   const cell = (t, v, s) => el('div', '', null, el('span', '', t), el('b', '', v), el('span', '', s));
   box.append(el('div', 'plan', null, cell('진입 구간', `${money(p.entry[0], false)} ~ ${money(p.entry[1], false)}`, `현재가 대비 ${signed(mid / now - 1, 1)}`),
     cell('목표가', money(p.target), signed(p.target / mid - 1, 1)), cell('손절가', money(p.stop), signed(p.stop / mid - 1, 1))));
+  if (p.condition) box.append(el('p', 'lead', `조건을 모두 확인한 뒤에만 쓰는 가격이에요. 조건: ${p.condition}`));
   const lo = Math.min(p.stop, now), hi = Math.max(p.target, now), at = x => 100 * (x - lo) / (hi - lo) + '%';
   const sc = el('div', 'scale'), bar = el('div', 'bar'), zone = el('i'), nw = el('div', 'now'), put = (t, x, top) => { const e = el('em', '', t); const f = (x - lo) / (hi - lo); e.style.top = top; e.style.left = 100 * f + '%'; e.style.transform = `translateX(${-100 * f}%)`; return e; };
   zone.style.left = at(p.entry[0]); zone.style.width = 100 * (p.entry[1] - p.entry[0]) / (hi - lo) + '%'; nw.style.left = at(now);
@@ -186,7 +187,7 @@ const FEW = 20; // 이보다 적으면 실력으로 해석하지 않는다
 const watch = n => n < FEW ? [el('span', 'watch', '관찰 중')] : [];
 const dayText = s => { const [y, m, d] = s.split('-'); return `${+y === new Date().getFullYear() ? '' : y + '년 '}${+m}월 ${+d}일`; };
 const RESULT = { target: ['목표 도달', 'up'], stop: ['손절', 'down'], none: ['둘 다 미도달', 'dim'], noentry: ['진입 안 함', 'dim'], void: ['판정 불가', 'dim'] };
-function predCard({ entry: e, scores: { sim, plan, stance }, corrections }) {
+function predCard({ entry: e, scores: { sim, plan, stance }, corrections, condition }) {
   const krw = /\.K[SQ]$/.test(e.symbol), cash = x => money(x, true, krw), r = e.report, name = e.name || r.name, lines = [];
   const line = (t, c) => lines.push(el('p', c || '', t)), gain = s => s.net === undefined ? '' : ` · 비용 빼고 ${signed(s.net)}`;
   let tag = ['채점 전', 'dim'];
@@ -198,7 +199,9 @@ function predCard({ entry: e, scores: { sim, plan, stance }, corrections }) {
     const p = r.plan;
     line(`${r.verdict} · 확신도 ${r.conviction} · 진입 ${money(p.entry[0], false, krw)}~${cash(p.entry[1])} · 목표 ${cash(p.target)} · 손절 ${cash(p.stop)}`, 'dim');
     if (plan) { tag = plan.status === 'none' ? ['기한 종료', 'dim'] : RESULT[plan.status]; line(`가격 계획: ${plan.reason || `${dayText(plan.entryDate)} ${cash(plan.entry)} 진입, ${dayText(plan.exitDate)} ${cash(plan.exit)} 매도`}${gain(plan)}`); }
+    else if (p.condition && !condition) line(`조건부 계획: 조건을 확인한 뒤부터 채점해요. ${p.condition}`);
     else line(`가격 계획: 목표나 손절에 닿거나 ${dayText(e.deadline)} 기한이 되면 채점해요.`);
+    if (condition) line(`조건 확인: ${condition.met ? '채움' : '못 채움'}. ${condition.reason}`);
     if (!stance) line(`직원 입장: ${dayText(e.deadline)} 기한에 채점해요.`);
     else if (stance.status === 'void') line(`직원 입장: ${stance.reason}`);
     else line(`직원 입장: 가격이 ${signed(stance.change, 1)} 움직여 ‘${stance.outcome}’이 맞았어요. 맞힌 직원: ${stance.staff.filter(a => a.hit).map(a => a.role).join(', ') || '없음'}. 최종 결론은 ${stance.verdict.hit ? '맞았어요' : '틀렸어요'}.`);

@@ -26,6 +26,9 @@ def check(r):
     lo, hi = r["plan"]["entry"]
     if not r["plan"]["stop"] < lo <= hi < r["plan"]["target"]:
         e.append("가격 순서는 손절 < 진입 < 목표여야 함")
+    cond, cancel = r["plan"].get("condition"), r["plan"].get("cancelBelow")
+    if cond is not None and not str(cond).strip() or cancel is not None and (not cond or not r["plan"]["stop"] <= cancel <= lo):
+        e.append("condition은 빈 값이 아니어야 하고, cancelBelow는 condition과 함께 손절가와 진입 구간 사이여야 함")
     if not 0 < r["daytrade"]["stop"] < r["daytrade"]["entry"]:
         e.append("데이트레이딩 가격은 손절 < 진입이어야 함")
     if [a["role"] for a in r["analysts"]] != ANALYSTS:

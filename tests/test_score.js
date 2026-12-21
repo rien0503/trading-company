@@ -61,6 +61,20 @@ const split = mk([dbar('2026-12-21', 52, 53, 52, 52.5), dbar(D[0], 52, 52, 49, 5
 r = E.scorePlan(split, rep(), ms(D[0] + 'T07:37:00Z'));
 ok('액면분할은 비율 조정', r.status === 'target' && r.entry === 50 && r.exit === 60, r);
 
+// 조건부 계획 (규칙 2판): 조건 확인을 기록한 뒤부터 채점
+const CP = { plan: { entry: [95, 100], target: 120, stop: 90, condition: '실적', cancelBelow: 92 } };
+const Q = (cond, list, end) => E.scorePlan(mk(list.map(([i, d]) => dbar(D[i], ...d)), list.flatMap(([i, d, over]) => bars(D[i], d[0], over || {})), end + 'T06:30:20Z'), { ...rep(CP), condition: cond }, ms(end + 'T07:37:00Z'));
+const low = [99, 121, 80, 105], okAt = { at: '2026-12-22T08:00:00+00:00', met: true };
+ok('조건 확인 전에는 가격에 닿아도 기다린다', Q(undefined, [[0, low]], D[0]) === null);
+r = Q({ at: '2026-12-22T08:00:00+00:00', met: false }, [[0, low]], D[0]);
+ok('조건을 못 채우면 진입 안 함', r.status === 'noentry' && r.date === D[0] && r.reason === '조건을 채우지 못함', r);
+r = Q(okAt, [[0, low], [1, [105, 121, 99, 121], { 3: [105, 105, 99, 101], 9: [101, 121, 101, 121] }]], D[1]);
+ok('조건 확인 뒤의 가격부터 센다', r.status === 'target' && r.entry === 100 && r.entryDate === D[1], r);
+ok('기한까지 확인이 없으면 진입 안 함', Q(undefined, [[0, low], [1, low], [2, low]], D[2]).reason === '기한까지 조건이 확인되지 않음');
+const drop = mk([dbar(D[1], 101, 101, 91, 91), dbar(D[2], 105, 121, 99, 121)], [...bars(D[1], 101), ...bars(D[2], 105)], D[2] + 'T06:30:20Z');
+r = E.scorePlan(drop, { ...rep({ plan: { ...CP.plan, entry: [80, 90.5], stop: 70 } }), condition: okAt }, ms(D[2] + 'T07:37:00Z'));
+ok('진입 전에 종가가 취소 가격 아래면 진입 안 함', r.status === 'noentry' && r.date === D[1], r);
+
 // 직원 입장: 매일 ±1% 움직인 과거. 폭 = 0.43 × 하루 변동 × √3
 const past = Array.from({ length: 80 }, (_, i) => { const c = 105 * (i % 2 ? 1 : Math.exp(-0.01)); return [dayOf('2026-12-21') - (79 - i) * 86400, c, c, c, c, 1]; });
 const st = (c, last = D[2], end = last) => E.scoreStance(mk([...past, dbar(last, c, c, c, c)], [], end + 'T06:30:20Z'), rep(), ms(end + 'T07:37:00Z'));

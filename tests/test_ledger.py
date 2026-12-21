@@ -96,11 +96,37 @@ class Scores(unittest.TestCase):
                 l.add_scores(two(), [{"ref": ref, "part": "sim"}], NOW)
 
 
+class Conditions(unittest.TestCase):
+    def setUp(self):
+        r = dict(REPORT, plan={"condition": "실적"})
+        self.t = l.add("", l.report_entry(r, "agents"), NOW)
+        self.plain = l.add("", l.report_entry(dict(REPORT, plan={}), "agents"), NOW)
+
+    def test_new_predictions_carry_rule_version(self):
+        self.assertEqual((l.entries(self.t)[0]["rules"], l.sim_entry(SIM)["rules"]), (2, 2))
+
+    def test_condition_once_with_reason(self):
+        e = l.condition_entry(self.t, 1, "met", "영업이익 130조")
+        self.assertEqual((e["type"], e["ref"], e["met"]), ("condition", 1, True))
+        self.assertFalse(l.condition_entry(self.t, 1, "failed", "x")["met"])
+        done = l.add(self.t, e, NOW)
+        scored = l.add_scores(self.t, [{"ref": 1, "part": "plan", "status": "noentry"}], NOW)
+        for text, no, met, why in ((done, 1, "met", "x"), (scored, 1, "met", "x"), (self.plain, 1, "met", "x"), (self.t, 2, "met", "x"), (self.t, 1, "maybe", "x"), (self.t, 1, "met", " ")):
+            with self.assertRaises(ValueError):
+                l.condition_entry(text, no, met, why)
+
+
 class ReportHorizon(unittest.TestCase):
     def test_unreadable_horizon_rejected(self):
         import test_tools
         r = test_tools.Report().good(); r["horizon"] = "당분간"
         self.assertTrue(any("기간" in e for e in v.check(r)))
+
+    def test_condition_format(self):
+        import test_tools
+        for extra, bad in (({"condition": "실적", "cancelBelow": 95}, False), ({"condition": " "}, True), ({"condition": "실적", "cancelBelow": 90}, True), ({"cancelBelow": 95}, True)):
+            r = test_tools.Report().good(); r["plan"].update(extra)
+            self.assertEqual(bool(v.check(r)), bad, extra)
 
 
 if __name__ == "__main__":
