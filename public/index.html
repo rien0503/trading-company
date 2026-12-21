@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#f5f6f8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f1216" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="트레이딩 회사">
+<title>내 트레이딩 회사</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/180.png">
+<link rel="icon" href="icons/192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="rail" id="rail" role="group" aria-label="종목"></div>
+  <div class="quote">
+    <div><h1 id="name">불러오는 중</h1><p id="stamp" class="dim"></p></div>
+    <div class="px"><strong id="price"></strong><span id="chg"></span></div>
+  </div>
+</header>
+<main>
+  <section id="v-chart">
+    <div class="row" id="tfs" role="group" aria-label="봉 간격"></div>
+    <div id="chart" aria-label="가격 차트"></div>
+    <p id="hint" class="hint" role="status" hidden></p>
+    <h2>보조지표</h2>
+    <div class="row wrap" id="inds" role="group" aria-label="보조지표"></div>
+    <details class="set"><summary>지표 기간 바꾸기</summary>
+      <div class="grid">
+        <label>이동평균 (쉼표로 구분)<input id="p-ma" inputmode="text"></label>
+        <label>RSI 기간<input id="p-rsi" inputmode="numeric"></label>
+        <label>볼린저 기간<input id="p-bb" inputmode="numeric"></label>
+        <label>볼린저 배수<input id="p-bbk" inputmode="decimal"></label>
+      </div>
+    </details>
+    <h2>추세선</h2>
+    <div class="row wrap"><button id="draw" aria-pressed="false">직접 긋기</button><button id="auto">자동으로 긋기</button></div>
+    <ul id="lines" class="lines"></ul>
+    <p class="links"><a id="tv" target="_blank" rel="noopener">트레이딩뷰에서 열기</a><a id="toss" target="_blank" rel="noopener">토스증권에서 열기</a></p>
+  </section>
+  <section id="v-report" hidden></section>
+  <section id="v-day" hidden>
+    <h2>오늘 남은 장 확률</h2>
+    <p id="sess" class="dim"></p>
+    <form id="sim" novalidate>
+      <div class="grid">
+        <label>진입가<input id="s-entry" inputmode="decimal" autocomplete="off"></label>
+        <label>손절가<input id="s-stop" inputmode="decimal" autocomplete="off"></label>
+        <label>손익비 1 :<input id="s-k" inputmode="decimal" autocomplete="off"></label>
+        <label>목표가<input id="s-target" inputmode="decimal" autocomplete="off"></label>
+        <label>왕복 비용 %<input id="s-cost" inputmode="decimal" autocomplete="off"></label>
+        <label>방향 가정<select id="s-trend"><option value="">중립</option><option value="1">그 기간 평균 등락 반영</option></select></label>
+      </div>
+      <button class="go" type="submit">1만 번 계산하기</button>
+    </form>
+    <div id="simout" aria-live="polite"></div>
+  </section>
+</main>
+<nav id="tabs"><button data-v="chart">차트</button><button data-v="report">리포트</button><button data-v="day">데이트레이딩</button></nav>
+<dialog id="ask"><h2 id="ask-t"></h2><p id="ask-d"></p><pre id="ask-c"></pre><div class="row"><button id="ask-copy" class="go">문구 복사</button><button id="ask-x">닫기</button></div></dialog>
+<script src="vendor/lightweight-charts.js"></script>
+<script src="engine.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
