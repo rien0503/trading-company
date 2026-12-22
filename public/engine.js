@@ -302,10 +302,17 @@
       staff: r.analysts.map(a => ({ role: a.role, stance: a.stance, hit: a.stance === outcome })), verdict: { said: r.verdict, hit: said === outcome }, conviction: r.conviction };
   }
 
+  // 가벼운 분석(3판): 직원 입장 채점 규칙(3장)을 그대로 쓴다. 정리 입장을 최종 결론 자리에 둔다
+  function scoreView(data, e, now) {
+    const v = e.view, verdict = { '긍정': '매수 우위', '부정': '매도 우위', '중립': '중립' }[v.verdict];
+    const r = scoreStance(data, { ...e, report: { asOf: v.asOf, price: v.price, analysts: v.analysts, verdict, conviction: null } }, now);
+    return r && r.status === 'scored' ? { ...r, verdict: { said: v.verdict, hit: v.verdict === r.outcome } } : r;
+  }
+
   // 성적표: 장부 전체를 모아 센다. 판정 불가와 아직 채점하지 않은 예측은 평균에 넣지 않는다
   function scorecard(log) {
     const mean = v => v.length ? v.reduce((a, b) => a + b, 0) / v.length : null;
-    const items = log.filter(e => e.type === 'sim' || e.type === 'report').map(entry => ({ entry,
+    const items = log.filter(e => e.type === 'sim' || e.type === 'report' || e.type === 'view').map(entry => ({ entry,
       scores: Object.fromEntries(log.filter(s => s.type === 'score' && s.ref === entry.no).map(s => [s.part, s])),
       corrections: log.filter(c => c.type === 'correction' && c.ref === entry.no).map(c => c.reason), condition: log.find(c => c.type === 'condition' && c.ref === entry.no) })).reverse();
     // 확률표는 장 전 기록과 장중 기록을 따로 센다(2026-12-23 대표 결정). 장중에 남은 시간이 짧으면 '미도달'이 거의 정해져 성적이 좋아 보이기 때문
@@ -330,8 +337,17 @@
       count(b, stance.verdict.hit); b.all.push(stance.conviction);
     }
     for (const g of Object.values(plans)) { g.net = mean(g.nets); delete g.nets; }
-    return { items, sims, simsLive, plans, staff: Object.values(staff), verdict, conviction: Object.values(bands).map(({ all, ...b }) => ({ ...b, said: mean(all) })),
-      scored: log.filter(e => e.type === 'score').length, pending: items.filter(i => i.entry.type === 'sim' ? !i.scores.sim : !i.scores.plan || !i.scores.stance).length };
+    // 가벼운 분석은 토론이 없어서 정식 리포트와 따로 센다
+    const views = { n: 0, hits: 0, void: 0, staff: [] }, vstaff = {};
+    for (const { scores: { view } } of [...items].reverse()) {
+      if (!view) continue;
+      if (view.status === 'void') { views.void++; continue; }
+      count(views, view.verdict.hit);
+      for (const a of view.staff) count(vstaff[a.role] ||= { role: a.role, n: 0, hits: 0 }, a.hit);
+    }
+    views.staff = Object.values(vstaff);
+    return { items, sims, simsLive, views, plans, staff: Object.values(staff), verdict, conviction: Object.values(bands).map(({ all, ...b }) => ({ ...b, said: mean(all) })),
+      scored: log.filter(e => e.type === 'score').length, pending: items.filter(i => i.entry.type === 'sim' ? !i.scores.sim : i.entry.type === 'view' ? !i.scores.view : !i.scores.plan || !i.scores.stance).length };
   }
 
   // 지금 만들어지는 봉이 끝날 때까지 남은 초. 끝나는 순간에는 새 봉의 전체 길이가 된다
@@ -426,5 +442,5 @@
 
   const barLeft = (now, secs) => Math.ceil(secs - now % secs);
 
-  root.Engine = { barLeft, tickSize, autoStop, channels, channelReasons, sma, ema, rsi, macd, bollinger, aggregate, autoTrendlines, lineAt, sessionInfo, varianceProfile, dayVar, simulate, checkPrices, scoreSim, scorePlan, scoreStance, scorecard };
+  root.Engine = { barLeft, tickSize, autoStop, channels, channelReasons, sma, ema, rsi, macd, bollinger, aggregate, autoTrendlines, lineAt, sessionInfo, varianceProfile, dayVar, simulate, checkPrices, scoreSim, scorePlan, scoreStance, scoreView, scorecard };
 })(globalThis);

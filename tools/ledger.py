@@ -6,6 +6,7 @@
       python3 tools/ledger.py condition 번호 met|failed "근거"  (조건부 계획의 조건을 확인한 날 한 번만)
       python3 tools/ledger.py auto                          (관심종목마다 다음 정규장의 확률표를 손절 기준 A로 자동 기록. 종목·거래일마다 한 번)
       python3 tools/ledger.py score                         (docs/scoring-rules.md대로 채점할 때가 된 예측을 채점)
+      python3 tools/ledger.py view 종목코드 기준일 정리입장 역할=입장 ...  (가벼운 분석. 예: view IREN 2026-12-22 부정 기술적=부정 뉴스=부정)
       python3 tools/ledger.py check
 대표가 직접 준 가격은 공개 저장소에 남기지 않으므로 가격을 입력받지 않는다."""
 import datetime, hashlib, json, pathlib, re, subprocess, sys
@@ -16,6 +17,11 @@ LOG = ROOT / REL
 REPORTS = ROOT / "public" / "reports"
 METHODS = {"agents": "역할마다 별도 에이전트", "solo": "Claude 하나가 모든 역할을 맡음"}
 RULES = 2  # docs/scoring-rules.md의 판. 표시가 없는 옛 기록은 1판
+VIEW_RULES = 3  # 가벼운 분석은 3판부터 생겼다
+VIEW_ROLES = {"기술적": "기술적 분석", "펀더멘털": "펀더멘털 분석", "뉴스": "뉴스 분석", "수급": "수급·심리 분석"}
+STANCES = ("긍정", "중립", "부정")
+VIEW_HORIZON = "8주"
+CLOSE = {"America/New_York": (16, 0), "Asia/Seoul": (15, 30)}
 DAYS = {"일": 1, "주": 7, "개월": 30}
 
 
@@ -96,6 +102,36 @@ def auto_entries(text, sims, now):
     return out
 
 
+def view_entry(text, data, as_of, verdict, roles, now):
+    """가벼운 분석(리서치팀 + 분석가 몇 명). 기준가는 기준일 종가를 시세 파일에서 읽는다(사람이 가격을 넣지 않음)"""
+    import zoneinfo
+    if verdict not in STANCES:
+        raise ValueError("정리 입장은 긍정, 중립, 부정 중 하나")
+    analysts = []
+    for kv in roles:
+        role, _, stance = kv.partition("=")
+        if role not in VIEW_ROLES or stance not in STANCES or VIEW_ROLES[role] in [a["role"] for a in analysts]:
+            raise ValueError(f"역할=입장을 읽을 수 없음: '{kv}' (역할: {', '.join(VIEW_ROLES)})")
+        analysts.append({"role": VIEW_ROLES[role], "stance": stance})
+    if not analysts:
+        raise ValueError("분석가 입장이 하나 이상 필요함")
+    tz = data.get("tz", "America/New_York")
+    h, m = CLOSE.get(tz, (16, 0))
+    day = datetime.date.fromisoformat(as_of)
+    closed = datetime.datetime.combine(day, datetime.time(h, m), zoneinfo.ZoneInfo(tz))
+    if now < closed + datetime.timedelta(minutes=20) or data["priceTime"] < closed.timestamp():
+        raise ValueError(f"{as_of} 장이 끝나고 시세를 다시 받은 뒤에 기록 (기준가가 마감 가격이어야 함)")
+    bar = next((b for b in data["daily"] if datetime.datetime.fromtimestamp(b[0], zoneinfo.ZoneInfo(tz)).date() == day), None)
+    if bar is None:
+        raise ValueError(f"{as_of} 일봉이 시세 파일에 없음")
+    if any(e["type"] == "view" and e["symbol"] == data["symbol"] and e["view"]["asOf"] == as_of for e in entries(text)):
+        raise ValueError("같은 종목·기준일의 가벼운 분석이 이미 있음")
+    v = {"symbol": data["symbol"], "name": data.get("name", data["symbol"]), "asOf": as_of, "price": bar[4], "currency": data.get("currency"),
+         "horizon": VIEW_HORIZON, "verdict": verdict, "analysts": analysts}
+    return {"type": "view", "rules": VIEW_RULES, "symbol": data["symbol"], "method": "가벼운 분석(리서치팀 + 분석가)",
+            "deadline": deadline(as_of, VIEW_HORIZON), "view": v}
+
+
 def watch_symbols():
     return [w["symbol"] for w in json.loads((ROOT / "watchlist.json").read_text(encoding="utf-8"))]
 
@@ -139,7 +175,7 @@ def add_scores(text, scores, now):
     seen = {(e["ref"], e["part"]) for e in old if e["type"] == "score"}
     kinds = {e["no"]: e["type"] for e in old}
     for s in scores:
-        if kinds.get(s["ref"]) not in ("report", "sim"):
+        if kinds.get(s["ref"]) not in ("report", "sim", "view"):
             raise ValueError(f"{s['ref']}번은 채점할 예측이 아님")
         if (s["ref"], s["part"]) not in seen:
             seen.add((s["ref"], s["part"]))
@@ -223,6 +259,11 @@ def main(a):
         e = sim_entry(run_js("tools/cli.js", "simjson", a[1], *daytrade(a[1])))
     elif len(a) == 4 and a[0] == "condition" and a[1].isdigit():
         e = condition_entry(text, int(a[1]), a[2], a[3])
+    elif len(a) >= 5 and a[0] == "view":
+        data = ROOT / "public" / "data" / f"{a[1]}.json"
+        if not data.exists():
+            raise ValueError(f"{a[1]} 시세 파일이 없음. 먼저 python3 tools/fetch_data.py {a[1]}")
+        e = view_entry(text, json.loads(data.read_text(encoding="utf-8")), a[2], a[3], a[4:], datetime.datetime.now(datetime.timezone.utc))
     elif len(a) == 3 and a[0] == "correct" and a[1].isdigit():
         e = correction_entry(text, int(a[1]), a[2])
     else:

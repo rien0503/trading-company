@@ -5,7 +5,7 @@ const log = readFile('public/ledger/log.jsonl').split('\n').filter(Boolean).map(
 const seen = new Set(log.filter(e => e.type === 'score').map(e => e.ref + e.part));
 const get = s => { if (!(s in data)) { try { data[s] = JSON.parse(readFile(`public/data/${s}.json`)); } catch (e) { data[s] = null; } } return data[s]; };
 const tidy = x => JSON.parse(JSON.stringify(x, (k, v) => typeof v === 'number' ? Math.round(v * 1e6) / 1e6 : v));
-for (const e of log) for (const [part, f] of { sim: [['sim', E.scoreSim]], report: [['plan', E.scorePlan], ['stance', E.scoreStance]] }[e.type] || []) {
+for (const e of log) for (const [part, f] of { sim: [['sim', E.scoreSim]], report: [['plan', E.scorePlan], ['stance', E.scoreStance]], view: [['view', E.scoreView]] }[e.type] || []) {
   if (seen.has(e.no + part) || !get(e.symbol)) continue;
   const r = f(get(e.symbol), { ...e, condition: log.find(c => c.type === 'condition' && c.ref === e.no) }, Date.now());
   if (r) out.push({ ref: e.no, part, symbol: e.symbol, rules: e.rules || 1, ...tidy(r) });

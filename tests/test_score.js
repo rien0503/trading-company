@@ -107,5 +107,16 @@ ok('최신순 목록과 정정, 대기 수', card.items[0].entry.no === 7 && car
 const none = E.scorecard([]);
 ok('빈 장부', none.items.length === 0 && none.sims.n === 0 && none.simsLive.n === 0 && none.sims.net === null && none.staff.length === 0 && none.scored === 0);
 
+// 가벼운 분석(3판): 직원 입장 규칙 그대로, 정리 입장을 따로 센다
+const vw = (verdict, stances) => ({ no: 1, type: 'view', symbol: 'A', deadline: D[2], view: { asOf: '2026-12-21', price: 105, verdict, analysts: stances.map((x, i) => ({ role: ['기술적 분석', '뉴스 분석'][i], stance: x })) } });
+const sv = (c, v, end = D[2]) => E.scoreView(mk([...past, dbar(D[2], c, c, c, c)], [], end + 'T06:30:20Z'), v, ms(end + 'T07:37:00Z'));
+r = sv(103, vw('부정', ['부정', '중립']));
+ok('가벼운 분석: 부정이 맞음', r.status === 'scored' && r.outcome === '부정' && r.verdict.said === '부정' && r.verdict.hit && r.staff[0].hit && !r.staff[1].hit, r);
+ok('가벼운 분석: 중립 정리가 틀림', sv(107, vw('중립', ['중립'])).verdict.hit === false);
+ok('가벼운 분석: 기한 전에는 기다린다', sv(107, vw('중립', ['중립']), D[1]) === null);
+const vcard = E.scorecard([{ ...vw('부정', ['부정']), no: 1 }, { ...vw('중립', ['중립']), no: 2 }, rp(3),
+  sc(1, 'view', { status: 'scored', staff: [{ role: '기술적 분석', hit: true }], verdict: { said: '부정', hit: true } }), sc(3, 'stance', stance(true, true, 50, true))]);
+ok('가벼운 분석은 리포트 성적과 섞지 않는다', vcard.views.n === 1 && vcard.views.hits === 1 && vcard.views.staff[0].role === '기술적 분석' && vcard.verdict.n === 1 && vcard.staff.length === 2 && vcard.pending === 2, vcard);
+
 print(`${n - fails}/${n} 통과`);
 if (fails) throw new Error('테스트 실패');

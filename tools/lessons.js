@@ -20,12 +20,13 @@ globalThis.lessons = log => {
     out.push(`${g} ${n}건${tag(n)}: 목표 ${p.target}, 손절 ${p.stop}, 기한 종료 ${p.none}, 진입 안 함 ${p.noentry}, 판정 불가 ${p.void}${n >= FEW ? `, 비용 뺀 평균 손익 ${gain(p.net)}` : ''}`);
   }
   if (c.verdict.n) out.push('맞힌 횟수', ...c.staff.map(a => `  ${a.role}: ${hits(a)}`), `  최종 결론: ${hits(c.verdict)}`, ...c.conviction.map(b => `  확신도 ${b.band}대: ${hits(b)}`));
+  if (c.views.n + c.views.void) out.push(`가벼운 분석 ${c.views.n}건${tag(c.views.n)} (토론 없음, 따로 셈): 정리 입장 ${hits(c.views)}`, ...c.views.staff.map(a => `  ${a.role}: ${hits(a)}`));
   const NAME = { target: '목표 도달', stop: '손절', none: '둘 다 미도달', noentry: '진입 안 함', void: '판정 불가' };
   const one = s => `${s.date} ` + (s.status === 'scored' ? `직원 입장은 ‘${s.outcome}’이 맞음 (가격 ${gain(s.change)}), 최종 결론 ‘${s.verdict.said}’ ${s.verdict.hit ? '맞음' : '틀림'}`
     : `${s.part === 'stance' ? '직원 입장 ' : s.part === 'plan' ? '가격 계획 ' : ''}${s.part === 'plan' && s.status === 'none' ? '기한 종료' : NAME[s.status]}${s.reason ? `: ${s.reason}` : ''}${s.net === undefined ? '' : ` (비용 빼고 ${gain(s.net)})`}`);
   const newest = i => Math.max(...Object.values(i.scores).map(s => s.no));
   out.push('최근에 채점한 예측', ...c.items.filter(i => Object.keys(i.scores).length).sort((a, b) => newest(b) - newest(a)).slice(0, RECENT)
-    .map(({ entry: e, scores, corrections }) => `- 장부 ${e.no}번 ${e.name || e.report.name} ${e.type === 'sim' ? '확률표' : '리포트'}: ${[...Object.values(scores).map(one), ...corrections.map(x => `정정: ${x}`)].join('; ')}`));
+    .map(({ entry: e, scores, corrections }) => `- 장부 ${e.no}번 ${e.name || (e.report || e.view).name} ${{ sim: '확률표', view: '가벼운 분석' }[e.type] || '리포트'}: ${[...Object.values(scores).map(one), ...corrections.map(x => `정정: ${x}`)].join('; ')}`));
   out.push(`채점 대기 ${c.pending}건.`);
   if (few) out.push('[관찰 중]은 채점이 20건보다 적다는 뜻이다. 실력으로 해석하지 않고 이것을 근거로 규칙을 바꾸지 않는다.');
   return out.join('\n');

@@ -193,14 +193,21 @@ const FEW = 20; // 이보다 적으면 실력으로 해석하지 않는다
 const watch = n => n < FEW ? [el('span', 'watch', '관찰 중')] : [];
 const dayText = s => { const [y, m, d] = s.split('-'); return `${+y === new Date().getFullYear() ? '' : y + '년 '}${+m}월 ${+d}일`; };
 const RESULT = { target: ['목표 도달', 'up'], stop: ['손절', 'down'], none: ['둘 다 미도달', 'dim'], noentry: ['진입 안 함', 'dim'], void: ['판정 불가', 'dim'] };
-function predCard({ entry: e, scores: { sim, plan, stance }, corrections, condition }) {
-  const krw = /\.K[SQ]$/.test(e.symbol), cash = x => money(x, true, krw), r = e.report, name = e.name || r.name, lines = [];
+function predCard({ entry: e, scores: { sim, plan, stance, view }, corrections, condition }) {
+  const krw = /\.K[SQ]$/.test(e.symbol), cash = x => money(x, true, krw), r = e.report, name = e.name || (r || e.view).name, lines = [];
   const line = (t, c) => lines.push(el('p', c || '', t)), gain = s => s.net === undefined ? '' : ` · 비용 빼고 ${signed(s.net)}`;
   let tag = ['채점 전', 'dim'];
   if (e.type === 'sim') {
     line(`진입 ${cash(e.entry)} · 목표 ${cash(e.target)} · 손절 ${cash(e.stop)}`, 'dim');
     if (!sim) line(`${dayText(e.session.date)} 장 마감 뒤에 채점해요.`);
     else { tag = RESULT[sim.status]; line(sim.status === 'void' ? sim.reason : `${dayText(sim.date)} 시가 ${cash(sim.entry)}에 진입한 것으로 계산${gain(sim)}`); }
+  } else if (e.type === 'view') {
+    const v = e.view;
+    line(`정리 입장 ${v.verdict} · ${v.analysts.map(a => `${a.role} ${a.stance}`).join(' · ')} · 기준가 ${cash(v.price)}(${dayText(v.asOf)} 종가)`, 'dim');
+    if (!view) line(`직원 입장: ${dayText(e.deadline)} 기한에 채점해요.`);
+    else if (view.status === 'void') line(`직원 입장: ${view.reason}`);
+    else { tag = view.verdict.hit ? ['맞음', 'up'] : ['틀림', 'down']; line(`가격이 ${signed(view.change, 1)} 움직여 ‘${view.outcome}’이 맞았어요. 맞힌 직원: ${view.staff.filter(a => a.hit).map(a => a.role).join(', ') || '없음'}.`); }
+    line(`작성 방식: ${e.method}. 토론과 가격 계획이 없어 리포트 탭에는 올리지 않아요.`, 'dim');
   } else {
     const p = r.plan;
     line(`${r.verdict} · 확신도 ${r.conviction} · 진입 ${money(p.entry[0], false, krw)}~${cash(p.entry[1])} · 목표 ${cash(p.target)} · 손절 ${cash(p.stop)}`, 'dim');
@@ -215,7 +222,7 @@ function predCard({ entry: e, scores: { sim, plan, stance }, corrections, condit
   }
   corrections.forEach(c => line(`정정: ${c}`));
   const at = new Date(e.at).toLocaleString('ko-KR', { month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' });
-  return el('div', 'pred', null, el('header', '', null, el('h3', '', `${name} ${e.type === 'sim' ? '확률표' : '리포트'}`), el('span', tag[1], tag[0])), ...lines, el('p', 'dim', `장부 ${e.no}번 · ${at} 기록`));
+  return el('div', 'pred', null, el('header', '', null, el('h3', '', `${name} ${{ sim: '확률표', view: '가벼운 분석' }[e.type] || '리포트'}`), el('span', tag[1], tag[0])), ...lines, el('p', 'dim', `장부 ${e.no}번 · ${at} 기록`));
 }
 async function drawScore() {
   const box = $('v-score'), n = S.scoreLoad = (S.scoreLoad || 0) + 1;
@@ -249,6 +256,11 @@ async function drawScore() {
     const who = (name, o) => el('div', 'who', null, el('header', '', null, el('h3', '', name), el('span', '', hits(o))));
     out.push(title('직원별로 맞힌 횟수', c.verdict.n), ...c.staff.map(a => who(a.role, a)), who('포트폴리오 매니저의 결론', c.verdict),
       title('확신도와 실제', c.verdict.n), ...c.conviction.map(b => who(`확신도 ${b.band}대 (평균 ${Math.round(b.said)})`, b)));
+  }
+  if (c.views.n) {
+    const who = (name, o) => el('div', 'who', null, el('header', '', null, el('h3', '', name), el('span', '', hits(o))));
+    out.push(title('가벼운 분석 (따로 셈)', c.views.n), ...c.views.staff.map(a => who(a.role, a)), who('정리 입장', c.views),
+      el('p', 'dim lead', '리서치팀과 분석가 몇 명만 본 분석이에요. 토론이 없어서 정식 리포트와 따로 셉니다.'));
   }
   out.push(el('h2', '', '예측 목록'), ...c.items.map(predCard));
   out.push(el('p', 'note', `한 번의 결과로는 운과 실력을 구분할 수 없어요. 같은 종류의 채점이 ${FEW}건보다 적으면 ‘관찰 중’으로 표시해요. 손익은 규칙대로 계산한 가상의 결과이며 실제 매매가 아니에요.`));

@@ -146,5 +146,31 @@ class ReportHorizon(unittest.TestCase):
             self.assertEqual(bool(v.check(r)), bad, extra)
 
 
+class Views(unittest.TestCase):
+    DATA = {"symbol": "A", "name": "가", "tz": "America/New_York", "currency": "USD", "priceTime": 1797974700,  # 2026-12-22 16:25 뉴욕(마감 뒤)
+            "daily": [[1797863400, 10, 11, 9, 10.5, 1], [1797949800, 10, 11, 9, 12.25, 1]]}  # 12-21, 12-22 09:30 뉴욕
+    AFTER = datetime.datetime(2026, 12, 22, 21, 30, tzinfo=datetime.timezone.utc)
+
+    def test_view_uses_close_from_data_and_rules_3(self):
+        e = l.view_entry("", self.DATA, "2026-12-22", "부정", ["기술적=부정", "뉴스=중립"], self.AFTER)
+        self.assertEqual((e["type"], e["rules"], e["view"]["price"], e["deadline"]), ("view", 3, 12.25, "2027-02-16"))
+        self.assertEqual(e["view"]["analysts"], [{"role": "기술적 분석", "stance": "부정"}, {"role": "뉴스 분석", "stance": "중립"}])
+        t = l.add("", e, NOW)
+        with self.assertRaises(ValueError):
+            l.view_entry(t, self.DATA, "2026-12-22", "부정", ["기술적=부정"], self.AFTER)  # 같은 종목·기준일 두 번
+        t2 = l.add_scores(t, [{"ref": 1, "part": "view", "status": "void"}], NOW)
+        self.assertEqual(l.entries(t2)[-1]["part"], "view")  # 가벼운 분석도 채점 줄을 받는다
+
+    def test_view_waits_for_close_and_checks_words(self):
+        early = datetime.datetime(2026, 12, 22, 20, 0, tzinfo=datetime.timezone.utc)  # 뉴욕 15:00, 장중
+        for args in [("부정", ["기술적=부정"], early), ("좋음", ["기술적=부정"], self.AFTER), ("부정", ["차트=부정"], self.AFTER),
+                     ("부정", [], self.AFTER), ("부정", ["기술적=부정", "기술적=중립"], self.AFTER)]:
+            with self.assertRaises(ValueError):
+                l.view_entry("", self.DATA, "2026-12-22", args[0], args[1], args[2])
+        stale = {**self.DATA, "priceTime": 1797972000}  # 15:40 뉴욕, 장 마감 전에 받은 시세
+        with self.assertRaises(ValueError):
+            l.view_entry("", stale, "2026-12-22", "부정", ["기술적=부정"], self.AFTER)
+
+
 if __name__ == "__main__":
     unittest.main()
