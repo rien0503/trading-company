@@ -8,10 +8,12 @@ globalThis.lessons = log => {
   const pc = x => `${Math.round(100 * x)}%`, gain = x => `${x > 0 ? '+' : ''}${(100 * x).toFixed(2)}%`, three = o => ['target', 'stop', 'none'].map(k => pc(o[k])).join('/');
   let few = false;
   const tag = n => { if (n < FEW) few = true; return n < FEW ? ' [관찰 중]' : ''; }, hits = o => `${o.n}번 중 ${o.hits}번${o.n < FEW ? '' : ` (${pc(o.hits / o.n)})`}${tag(o.n)}`;
-  if (c.sims.n + c.sims.void) {
-    const k = s => c.items.filter(i => i.scores.sim && i.scores.sim.status === s).length, n = c.sims.n;
-    out.push(`확률표 ${n}건${tag(n)}: 목표 ${k('target')}, 손절 ${k('stop')}, 미도달 ${k('none')}, 판정 불가 ${c.sims.void}`);
-    if (n >= FEW) out.push(`  목표/손절/미도달 실제 ${three(c.sims.real)}, 비용 뺀 평균 손익 ${gain(c.sims.net)}`, ...c.sims.windows.map(w => `  ${w.days}일 예측 ${three(w)}, 오차 ${w.brier.toFixed(2)}`));
+  const live = i => !!(i.entry.session && i.entry.session.live);
+  for (const [S, label, pick] of [[c.sims, '확률표(장 전 기록)', i => !live(i)], [c.simsLive, '확률표(장중 기록, 따로 셈)', live]]) {
+    if (!(S.n + S.void)) continue;
+    const k = s => c.items.filter(i => pick(i) && i.scores.sim && i.scores.sim.status === s).length, n = S.n;
+    out.push(`${label} ${n}건${tag(n)}: 목표 ${k('target')}, 손절 ${k('stop')}, 미도달 ${k('none')}, 판정 불가 ${S.void}`);
+    if (n >= FEW) out.push(`  목표/손절/미도달 실제 ${three(S.real)}, 비용 뺀 평균 손익 ${gain(S.net)}`, ...S.windows.map(w => `  ${w.days}일 예측 ${three(w)}, 오차 ${w.brier.toFixed(2)}`));
   }
   for (const [g, p] of Object.entries(c.plans)) {
     const n = p.target + p.stop + p.none;

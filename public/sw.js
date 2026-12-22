@@ -1,5 +1,5 @@
 // 온라인이면 항상 최신, 끊기면 마지막으로 본 화면
-const C = 'tc-2';
+const C = 'tc-3';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', e => {

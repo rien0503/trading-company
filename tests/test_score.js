@@ -105,7 +105,7 @@ ok('직원별 적중', JSON.stringify(card.staff) === '[{"role":"갑","n":2,"hit
 ok('최종 결론과 확신도', card.verdict.n === 2 && card.verdict.hits === 1 && card.conviction.length === 1 && card.conviction[0].band === 50 && card.conviction[0].said === 56.5 && card.conviction[0].hits === 1, card.conviction);
 ok('최신순 목록과 정정, 대기 수', card.items[0].entry.no === 7 && card.items.find(i => i.entry.no === 5).corrections[0] === '오타' && card.pending === 1 && card.items.length === 7, card.pending);
 const none = E.scorecard([]);
-ok('빈 장부', none.items.length === 0 && none.sims.n === 0 && none.sims.net === null && none.staff.length === 0 && none.scored === 0);
+ok('빈 장부', none.items.length === 0 && none.sims.n === 0 && none.simsLive.n === 0 && none.sims.net === null && none.staff.length === 0 && none.scored === 0);
 
 print(`${n - fails}/${n} 통과`);
 if (fails) throw new Error('테스트 실패');

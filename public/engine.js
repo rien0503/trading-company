@@ -308,11 +308,17 @@
     const items = log.filter(e => e.type === 'sim' || e.type === 'report').map(entry => ({ entry,
       scores: Object.fromEntries(log.filter(s => s.type === 'score' && s.ref === entry.no).map(s => [s.part, s])),
       corrections: log.filter(c => c.type === 'correction' && c.ref === entry.no).map(c => c.reason), condition: log.find(c => c.type === 'condition' && c.ref === entry.no) })).reverse();
-    const all = items.filter(i => i.scores.sim), good = all.filter(i => i.scores.sim.status !== 'void'), n = good.length, days = {};
-    for (const i of good) for (const w of i.entry.windows) (days[w.days] ||= []).push({ ...w, brier: i.scores.sim.brier.find(b => b.days === w.days).score });
-    const real = k => n ? good.filter(i => i.scores.sim.status === k).length / n : null;
-    const sims = { n, void: all.length - n, net: mean(good.map(i => i.scores.sim.net)), real: { target: real('target'), stop: real('stop'), none: real('none') },
-      windows: Object.entries(days).map(([d, v]) => ({ days: +d, ...Object.fromEntries(['target', 'stop', 'none', 'brier'].map(k => [k, mean(v.map(x => x[k]))])) })) };
+    // 확률표는 장 전 기록과 장중 기록을 따로 센다(2026-12-23 대표 결정). 장중에 남은 시간이 짧으면 '미도달'이 거의 정해져 성적이 좋아 보이기 때문
+    const simStats = all => {
+      const good = all.filter(i => i.scores.sim.status !== 'void'), n = good.length, days = {};
+      for (const i of good) for (const w of i.entry.windows) (days[w.days] ||= []).push({ ...w, brier: i.scores.sim.brier.find(b => b.days === w.days).score });
+      const real = k => n ? good.filter(i => i.scores.sim.status === k).length / n : null;
+      return { n, void: all.length - n, net: mean(good.map(i => i.scores.sim.net)), real: { target: real('target'), stop: real('stop'), none: real('none') },
+        windows: Object.entries(days).map(([d, v]) => ({ days: +d, ...Object.fromEntries(['target', 'stop', 'none', 'brier'].map(k => [k, mean(v.map(x => x[k]))])) })) };
+    };
+    const isLive = i => !!(i.entry.session && i.entry.session.live);
+    const scoredSims = items.filter(i => i.scores.sim);
+    const sims = simStats(scoredSims.filter(i => !isLive(i))), simsLive = simStats(scoredSims.filter(isLive));
     const plans = {}, staff = {}, bands = {}, verdict = { n: 0, hits: 0 };
     const count = (o, hit) => { o.n++; if (hit) o.hits++; };
     for (const { scores: { plan, stance } } of [...items].reverse()) {
@@ -324,7 +330,7 @@
       count(b, stance.verdict.hit); b.all.push(stance.conviction);
     }
     for (const g of Object.values(plans)) { g.net = mean(g.nets); delete g.nets; }
-    return { items, sims, plans, staff: Object.values(staff), verdict, conviction: Object.values(bands).map(({ all, ...b }) => ({ ...b, said: mean(all) })),
+    return { items, sims, simsLive, plans, staff: Object.values(staff), verdict, conviction: Object.values(bands).map(({ all, ...b }) => ({ ...b, said: mean(all) })),
       scored: log.filter(e => e.type === 'score').length, pending: items.filter(i => i.entry.type === 'sim' ? !i.scores.sim : !i.scores.plan || !i.scores.stance).length };
   }
 

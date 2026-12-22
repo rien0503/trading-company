@@ -229,11 +229,17 @@ async function drawScore() {
   if (!c.scored) out.push(el('p', 'lead', '아직 채점한 예측이 없어요. 결과가 나오면 맞은 것과 틀린 것을 모두 여기에 보여드려요.'));
   if (c.sims.n) {
     const row = (cls, t, o, b) => el('tr', cls, null, el('th', '', t), ...['target', 'stop', 'none'].map(k => el('td', '', pct(o[k], 0))), el('td', '', b));
-    out.push(title('확률표: 예측과 실제', c.sims.n), el('table', 'tally', null, el('thead', '', null, el('tr', '', null, ...['', '목표 먼저', '손절 먼저', '미도달', '오차'].map(t => el('th', '', t)))),
+    out.push(title('확률표: 장 전에 기록한 것', c.sims.n), el('table', 'tally', null, el('thead', '', null, el('tr', '', null, ...['', '목표 먼저', '손절 먼저', '미도달', '오차'].map(t => el('th', '', t)))),
       el('tbody', '', null, row('real', `실제 ${c.sims.n}건`, c.sims.real, ''), ...c.sims.windows.map(w => row('', `${w.days}일 예측`, w, w.brier.toFixed(2))))),
       el('p', 'dim lead', `예측이 실제와 비슷할수록 좋아요. 오차는 낮을수록 좋아요. 비용 뺀 평균 손익 ${signed(c.sims.net)}`));
   }
-  if (c.sims.void) out.push(el('p', 'dim', `확률표 중 판정 불가 ${c.sims.void}건은 위 계산에서 뺐어요.`));
+  if (c.simsLive.n) {
+    const L = c.simsLive, w = L.windows.find(x => x.days === 15) || L.windows[0];
+    out.push(title('확률표: 장중에 기록한 것 (따로 셈)', L.n), el('p', '', `실제 목표 ${pct(L.real.target, 0)} · 손절 ${pct(L.real.stop, 0)} · 미도달 ${pct(L.real.none, 0)}${w ? ` / ${w.days}일 예측 ${pct(w.target, 0)} · ${pct(w.stop, 0)} · ${pct(w.none, 0)}` : ''}`),
+      el('p', 'dim lead', '장중에 기록하면 남은 시간이 짧아 ‘미도달’이 거의 정해져요. 맞아도 실력으로 보기 어려워서 위 표와 따로 셉니다.'));
+  }
+  const voids = c.sims.void + c.simsLive.void;
+  if (voids) out.push(el('p', 'dim', `확률표 중 판정 불가 ${voids}건은 위 계산에서 뺐어요.`));
   for (const [g, p] of Object.entries(c.plans)) {
     const k = p.target + p.stop + p.none;
     out.push(title(g === '매수 계획' ? '리포트의 가격 계획' : '매도 우위 리포트의 다시 살 조건', k), el('p', '', `목표 도달 ${p.target} · 손절 ${p.stop} · 기한 종료 ${p.none} · 진입 안 함 ${p.noentry}${p.void ? ` · 판정 불가 ${p.void}` : ''}`));
