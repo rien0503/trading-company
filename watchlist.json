@@ -1,6 +1,8 @@
 [
   {"symbol": "005930.KS", "name": "삼성전자"},
   {"symbol": "000660.KS", "name": "SK하이닉스"},
+  {"symbol": "005380.KS", "name": "현대차"},
+  {"symbol": "053800.KQ", "name": "안랩"},
   {"symbol": "AAPL", "name": "애플"},
   {"symbol": "NVDA", "name": "엔비디아"},
   {"symbol": "TSLA", "name": "테슬라"},
