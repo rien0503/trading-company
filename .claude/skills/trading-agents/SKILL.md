@@ -16,6 +16,7 @@ description: 트레이딩 에이전트 팀. "○○ 분석해줘", "○○ 살�
    - 트레이더: 진입 구간, 목표가, 손절가. 실제 지지·저항에 근거하고 호가 단위에 맞춘다.
    - 리스크팀: 공격적 / 중립적 / 보수적 검토.
    - 포트폴리오 매니저: 매수 우위, 매도 우위, 중립 중 하나. 판단이 틀렸다고 볼 조건을 반드시 쓴다. 근거가 엇비슷하면 확신도를 50대로 낮춘다. 억지로 매수 결론을 내지 않는다.
+   - **부서 에이전트:** 자료는 `researcher`, 분석가는 `analyst`(분야 지정), 토론은 `debater`(쪽 지정), 가격은 `trader`, 검토는 `risk`(관점 지정), 결론은 `portfolio-manager`. 순서와 되돌리기는 `hq` 스킬 2장을 따른다.
    - **역할마다 별도 에이전트를 쓴다** (사용자가 정한 회사 원칙이며, 이 스킬의 실행이 곧 그 요청이다). 분석가 4명은 동시에, 서로의 결과를 보지 않게 실행한다. 이후 단계는 앞 단계 보고를 그대로 전달한다. 에이전트에게는 이 저장소의 파일(전 리포트, 장부, HANDOFF.md)을 열지 말라고 지시하고, 필요한 자료는 저장소 밖 임시 폴더에 복사해 준다. 에이전트를 쓸 수 없는 환경이면 혼자 차례로 맡되, 리포트를 전할 때 그 사실을 밝힌다.
 5. **저장:** `public/reports/코드.json`. 형식은 기존 리포트와 같다. 매도 우위여도 plan에는 "다시 살 만한 조건" 가격을 적고 pm.decision에 지금은 사지 않는다고 쓴다. `daytrade`는 당일 진입가와 손절가. 실적 확인처럼 가격 말고 다른 조건이 있으면 `plan.condition`에 숫자로 확인할 수 있게 쓰고, 필요하면 `plan.cancelBelow`(진입 전 종가가 이 아래면 취소)를 넣는다. 조건을 확인한 날 `python3 tools/ledger.py condition 번호 met|failed "근거"`로 기록하고 게시한다.
 6. **검사와 기록:** `python3 tools/validate_report.py`가 통과하면 `python3 tools/ledger.py report 코드 agents`로 장부에 남긴다. 혼자 모든 역할을 맡았으면 `agents` 대신 `solo`. 이어서 `python3 tools/ledger.py sim 코드`로 당일 확률표를 남기고 `python3 tools/ledger.py check`로 확인한다. 기록한 뒤 리포트를 고치면 다시 기록해야 배포된다. `horizon`은 "4~8주"처럼 숫자와 일/주/개월로 끝나게 쓴다. 장부(`public/ledger/log.jsonl`)를 직접 고치지 않고, 잘못은 `python3 tools/ledger.py correct 번호 "이유"`로 정정한다.
