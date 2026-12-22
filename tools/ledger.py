@@ -202,8 +202,8 @@ def main(a):
         sims = []
         for sym in watch_symbols():
             data = ROOT / "public" / "data" / f"{sym}.json"
-            if not data.exists() or json.loads(data.read_text(encoding="utf-8")).get("kind") == "future":
-                print(f"{sym}: 건너뜀 (시세 파일이 없거나 선물)")
+            if not data.exists() or json.loads(data.read_text(encoding="utf-8")).get("kind") in ("future", "index"):
+                print(f"{sym}: 건너뜀 (시세 파일이 없거나 선물·지수)")
                 continue
             try:
                 sims.append(run_js("tools/cli.js", "autojson", sym))

@@ -10,13 +10,18 @@ const getJSON = async p => { const r = await fetch(p, { cache: 'no-cache' }); if
 const maybe = (p, d) => getJSON(p).catch(() => d);
 
 const S = { items: [], data: null, report: null, drawings: [], tf: store.get('tf', 'D'), view: 'chart', bars: [], load: 0,
-  inds: store.get('inds', ['vol', 'ma', 'rsi', 'plan']), p: store.get('params', { ma: '5, 20, 60', rsi: '14', bb: '20', bbk: '2' }) };
+  mkt: store.get('mkt', '국장'), inds: store.get('inds', ['vol', 'ma', 'rsi', 'plan']), p: store.get('params', { ma: '5, 20, 60', rsi: '14', bb: '20', bbk: '2' }) };
 const TF = { m5: '5분', m30: '30분', D: '일', W: '주' };
 const IND = { vol: '거래량', ma: '이동평균', bb: '볼린저밴드', rsi: 'RSI', macd: 'MACD', plan: '팀 가격선' };
 const MA_COL = ['#e08a00', '#0f9d8a', '#9b51e0', '#7b8492', '#c2568c'];
-const won = () => S.data.currency === 'KRW';
-const future = () => S.data.kind === 'future'; // 선물 가격은 달러가 아니라 지수 포인트다
-const money = (x, unit = true, krw) => { if (krw === undefined) { krw = won(); unit = unit && !future(); } return krw ? Math.round(x).toLocaleString('ko-KR') + (unit ? '원' : '') : (unit ? '$' : '') + x.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
+const future = () => S.data.kind === 'future';
+const points = () => future() || S.data.kind === 'index'; // 선물·지수 가격은 원이나 달러가 아니라 포인트다
+const won = () => S.data.currency === 'KRW' && !points();
+// 실시간 1분봉은 이 맥에서만 돌기 때문에(토스 약관) 맥 컴퓨터에서만 버튼을 보인다
+const onMac = /Mac/.test(navigator.platform) && navigator.maxTouchPoints < 2;
+const MKT = ['국장', '미장', '지수'], groupOf = i => i.group || (i.currency === 'KRW' ? '국장' : '미장');
+const TV = { 'NQ=F': 'CME_MINI:NQ1!', '^KS11': 'KRX:KOSPI', '^KQ11': 'KRX:KOSDAQ', '^IXIC': 'NASDAQ:IXIC', '^SOX': 'NASDAQ:SOX' };
+const money = (x, unit = true, krw) => { if (krw === undefined) { krw = won(); unit = unit && !points(); } return krw ? Math.round(x).toLocaleString('ko-KR') + (unit ? '원' : '') : (unit ? '$' : '') + x.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
 const pct = (x, d = 1) => (100 * x).toFixed(d) + '%';
 const signed = (x, d = 2) => (x > 0 ? '+' : '') + pct(x, d);
 function tick(x) {
@@ -158,7 +163,7 @@ function resetDay() {
   put('s-entry', near ? d.entry : tick(now)); put('s-stop', near ? d.stop : tick(now * 0.99)); $('s-k').value = '3'; $('s-cost').value = won() ? '0.23' : '0.2'; $('s-trend').value = '';
   retarget(); $('simout').replaceChildren(); sess();
 }
-function sess() { $('sim').hidden = future(); if (future()) { $('sess').textContent = '선물은 거의 24시간 거래라 이 확률 계산을 쓸 수 없어요. 차트만 볼 수 있어요.'; return; } const s = E.sessionInfo(S.data.tz, Date.now()); $('sess').textContent = s.live ? `장중 · 마감까지 ${Math.floor(s.leftMin / 60)}시간 ${Math.round(s.leftMin % 60)}분` : '지금은 정규장이 아니라서 다음 정규장 하루 전체로 계산해요.'; }
+function sess() { $('sim').hidden = points(); if (points()) { $('sess').textContent = future() ? '선물은 거의 24시간 거래라 이 확률 계산을 쓸 수 없어요. 차트만 볼 수 있어요.' : '지수는 직접 사고팔 수 없어서 확률 계산을 쓰지 않아요. 차트만 볼 수 있어요.'; return; } const s = E.sessionInfo(S.data.tz, Date.now()); $('sess').textContent = s.live ? `장중 · 마감까지 ${Math.floor(s.leftMin / 60)}시간 ${Math.round(s.leftMin % 60)}분` : '지금은 정규장이 아니라서 다음 정규장 하루 전체로 계산해요.'; }
 for (const id of ['s-entry', 's-stop', 's-k']) $(id).oninput = retarget;
 for (const id of ['s-entry', 's-stop', 's-target']) $(id).onchange = () => put(id, val(id));
 $('s-target').oninput = () => { const e = val('s-entry'), s = val('s-stop'), t = val('s-target'); if (t > e && e > s) $('s-k').value = String(Math.round(100 * (t - e) / (e - s)) / 100); };
@@ -257,10 +262,18 @@ function drawTape() {
 /* 화면 */
 function show(v) { S.view = v; if (v === 'score') drawScore(); for (const k of ['chart', 'report', 'day', 'score']) $('v-' + k).hidden = k !== v; document.querySelectorAll('#tabs button').forEach(b => b.dataset.v === v ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')); scrollTo(0, 0); }
 document.querySelectorAll('#tabs button').forEach(b => { b.onclick = () => show(b.dataset.v); });
+$('live').addEventListener('click', () => say('새 창이 안 열리거나 빈 화면이면 바탕화면의 실시간차트를 먼저 켜 주세요.'));
+// 위쪽 시장 탭(국장·미장·지수)과 그 시장의 종목 목록. 종목마다 전일 대비 등락을 함께 보여준다
+function markets() {
+  $('mkt').replaceChildren(...MKT.map(m => { const n = S.items.filter(i => groupOf(i) === m).length, b = el('button', '', null, m, el('span', 'n', ` ${n}`));
+    b.setAttribute('aria-pressed', m === S.mkt); b.onclick = () => { if (m === S.mkt) return; S.mkt = m; store.set('mkt', m); const first = S.items.find(i => groupOf(i) === m && i.symbol === store.get('last:' + m)) || S.items.find(i => groupOf(i) === m); markets(); if (first) open(first.symbol); else rail(); };
+    return b; }));
+}
 function rail() {
-  const add = el('button', '', '+ 종목');
+  const add = el('button', 'add', '+ 종목');
   add.onclick = () => ask('종목 추가', '종목 이름을 바꿔서 Claude에 붙여 넣으세요. 시세를 받아 목록에 넣어요.', '카카오를 관심종목에 추가해줘');
-  $('rail').replaceChildren(...S.items.map(i => { const b = el('button', '', i.name); b.setAttribute('aria-pressed', i.symbol === S.data?.symbol); b.onclick = () => open(i.symbol); return b; }), add);
+  $('rail').replaceChildren(...S.items.filter(i => groupOf(i) === S.mkt).map(i => { const ch = i.price / i.prev - 1, b = el('button', 'chip', null, el('b', '', i.name), el('span', ch > 0 ? 'up' : ch < 0 ? 'down' : 'dim', `${ch > 0 ? '+' : ''}${(100 * ch).toFixed(2)}%`));
+    b.setAttribute('aria-pressed', i.symbol === S.data?.symbol); b.onclick = () => open(i.symbol); return b; }), add);
   const box = $('rail'), on = box.querySelector('[aria-pressed=true]'); // 고른 종목이 화면 밖이면 보이게 민다
   if (on && (on.offsetLeft < box.scrollLeft || on.offsetLeft + on.offsetWidth > box.scrollLeft + box.clientWidth)) box.scrollLeft = on.offsetLeft - 16;
 }
@@ -271,13 +284,15 @@ async function open(sym, keep) {
     const [d, r, w] = await Promise.all([getJSON(`data/${encodeURIComponent(sym)}.json`), S.reports.has(sym) ? maybe(`reports/${encodeURIComponent(sym)}.json`, null) : null, S.drawn.includes(sym) ? maybe(`drawings/${encodeURIComponent(sym)}.json`, []) : []]);
     if (n !== S.load) return;
     Object.assign(S, { data: d, report: r, drawings: w }); store.set('sym', sym);
+    const it = S.items.find(i => i.symbol === sym); if (it) { S.mkt = groupOf(it); store.set('mkt', S.mkt); store.set('last:' + S.mkt, sym); markets(); }
   } catch { if (n === S.load && !keep) $('name').textContent = '시세를 불러오지 못했어요. 새로고침해 주세요.'; return; }
   const d = S.data, prev = d.prev ?? d.daily[d.daily.length - 2][4], ch = d.price / prev - 1;
   $('name').textContent = d.name; $('price').textContent = money(d.price);
   $('chg').textContent = `${ch > 0 ? '▲' : ch < 0 ? '▼' : ''} ${signed(ch)}`; $('chg').className = ch > 0 ? 'up' : ch < 0 ? 'down' : 'dim';
   $('stamp').textContent = `${d.symbol} · ${new Date(d.priceTime * 1000).toLocaleString('ko-KR', { month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' })} 시세`;
   const code = d.symbol.split('.')[0];
-  $('tv').href = `https://www.tradingview.com/chart/?symbol=${d.symbol === 'NQ=F' ? 'CME_MINI:NQ1!' : (won() ? 'KRX:' : '') + code}`; $('toss').hidden = future(); $('toss').href = won() ? `https://www.tossinvest.com/stocks/A${code}` : 'https://www.tossinvest.com/';
+  $('tv').href = `https://www.tradingview.com/chart/?symbol=${TV[d.symbol] || (won() ? 'KRX:' : '') + code}`; $('toss').hidden = points();
+  $('live').href = `http://localhost:8770/?symbol=${encodeURIComponent(d.symbol)}`; $('live').hidden = !onMac; $('toss').href = won() ? `https://www.tossinvest.com/stocks/A${code}` : 'https://www.tossinvest.com/';
   rail(); drawChart(keep); drawReport(); if (keep) sess(); else resetDay();
 }
 toggles($('tfs'), TF, k => k === S.tf, k => { S.tf = k; store.set('tf', k); setDrawing(false); if (S.data) drawChart(); });

@@ -77,8 +77,8 @@ def toss_bars(candles):
 
 
 def toss_code(symbol):
-    if symbol.endswith("=F"):
-        return None  # 토스에는 해외선물 시세가 없다
+    if symbol.endswith("=F") or symbol.startswith("^"):
+        return None  # 토스에는 해외선물과 지수 시세가 없다
     return symbol.rsplit(".", 1)[0] if symbol.endswith((".KS", ".KQ")) else symbol
 
 

@@ -5,7 +5,7 @@ import datetime, json, pathlib, ssl, sys, time, urllib.parse, urllib.request, zo
 ROOT = pathlib.Path(__file__).parent.parent
 OUT = ROOT / "public" / "data"
 URL = "https://query1.finance.yahoo.com/v8/finance/chart/{}?range={}&interval={}"
-TAPE = [("^IXIC", "나스닥"), ("NQ=F", "나스닥100 선물"), ("^SOX", "필라델피아 반도체")]  # 앱 맨 위 전광판
+TAPE = [("^KS11", "코스피"), ("^KQ11", "코스닥"), ("^IXIC", "나스닥"), ("NQ=F", "나스닥100 선물"), ("^SOX", "필라델피아 반도체")]  # 앱 맨 위 전광판
 TLS = ssl.create_default_context()
 if pathlib.Path("/etc/ssl/cert.pem").exists():  # python.org판 맥 파이썬에는 인증서 목록이 없다
     TLS.load_verify_locations("/etc/ssl/cert.pem")
@@ -87,6 +87,7 @@ def main():
     watch = json.loads(path.read_text())
     wanted = sys.argv[1:] or [w["symbol"] for w in watch]
     known = {w["symbol"]: w["name"] for w in watch}
+    groups = {w["symbol"]: w["group"] for w in watch if w.get("group")}  # 목록 분류. 없으면 통화로 국장·미장
     OUT.mkdir(parents=True, exist_ok=True)
     failed = []
     for s in wanted:
@@ -105,13 +106,14 @@ def main():
         (OUT / f"{s}.json").write_text(json.dumps(d, ensure_ascii=False, separators=(",", ":")))
         print(f"저장 {s} 일봉 {len(d['daily'])} 5분봉 {len(d['m5'])}")
     if sys.argv[1:]:
-        path.write_text("[\n" + ",\n".join("  " + json.dumps({"symbol": k, "name": n}, ensure_ascii=False) for k, n in known.items()) + "\n]\n")
+        path.write_text("[\n" + ",\n".join("  " + json.dumps({"symbol": k, "name": n, **({"group": groups[k]} if k in groups else {})}, ensure_ascii=False) for k, n in known.items()) + "\n]\n")
     index = []
     for s, n in known.items():
         p = OUT / f"{s}.json"
         if p.exists():
             d = json.loads(p.read_text())
-            index.append({"symbol": s, "name": n, "currency": d["currency"], "price": d["price"], "prev": d.get("prev") or d["daily"][-2][4]})
+            group = groups.get(s) or ("지수" if d.get("kind") in ("future", "index") else "국장" if d["currency"] == "KRW" else "미장")
+            index.append({"symbol": s, "name": n, "group": group, "currency": d["currency"], "price": d["price"], "prev": d.get("prev") or d["daily"][-2][4]})
     old = json.loads((OUT / "index.json").read_text()) if (OUT / "index.json").exists() else {}
     (OUT / "index.json").write_text(json.dumps({"updated": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"), "items": index, "tape": tape(old.get("tape", []))}, ensure_ascii=False))
     sys.exit(1 if len(failed) == len(wanted) else 0)

@@ -166,6 +166,6 @@ setInterval(timer, 200);
 (async () => {
   frames(); inds();
   try { S.list = await api('watch'); } catch (e) { return fail(e.message); }
-  let last; try { last = localStorage.getItem('live:sym'); } catch { /* 비공개 창 */ }
+  let last = new URLSearchParams(location.search).get('symbol'); if (!last) try { last = localStorage.getItem('live:sym'); } catch { /* 비공개 창 */ }
   open(S.list.some(w => w.symbol === last) ? last : S.list[0].symbol);
 })();

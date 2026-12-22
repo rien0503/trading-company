@@ -20,6 +20,7 @@
 <div id="statusbar"></div>
 <div id="tape" role="group" aria-label="주요 지수"></div>
 <header>
+  <div class="seg" id="mkt" role="group" aria-label="시장"></div>
   <div class="rail" id="rail" role="group" aria-label="종목"></div>
   <div class="quote">
     <div><h1 id="name">불러오는 중</h1><p id="stamp" class="dim"></p></div>
@@ -29,7 +30,7 @@
 <div id="install" hidden><p id="install-t"></p><div class="row"><button id="install-go" class="go" hidden>앱으로 설치</button><button id="install-x">닫기</button></div></div>
 <main>
   <section id="v-chart">
-    <div class="row" id="tfs" role="group" aria-label="봉 간격"></div>
+    <div class="bar"><div class="row" id="tfs" role="group" aria-label="봉 간격"></div><a id="live" class="live" target="_blank" rel="noopener">실시간 1분봉 ↗</a></div>
     <div id="chart" aria-label="가격 차트"></div>
     <p id="hint" class="hint" role="status" hidden></p>
     <h2>보조지표</h2>
