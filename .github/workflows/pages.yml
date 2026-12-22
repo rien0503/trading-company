@@ -17,10 +17,11 @@ jobs:
       - run: python3 tests/test_ledger.py && sh tools/run.sh tests/test_score.js
       - run: python3 tools/fetch_data.py || echo "::warning::시세를 받지 못해 채점을 다음으로 미룹니다"
       - run: python3 tools/ledger.py score
+      - run: python3 tools/ledger.py auto || echo "::warning::자동 확률표 기록을 다음으로 미룹니다"  # 장이 닫혀 있을 때 다음 정규장 확률표를 종목·거래일마다 한 번
       - run: |
           git add public/ledger/log.jsonl
           git diff --cached --quiet && exit 0
-          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m '예측 채점'
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m '예측 채점과 자동 확률표'
           git push origin HEAD:main || echo "::warning::그사이 저장소가 바뀌어 채점을 다음으로 미룹니다"
   deploy:
     needs: score

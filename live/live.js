@@ -8,10 +8,11 @@ const api = async (name, symbol) => {
   return d;
 };
 const FRAMES = [['1분', 60], ['5분', 300]], KST = 32400;
-const IND = { bb: '볼린저밴드', rsi: 'RSI', macd: 'MACD', trend: '일봉 추세선' };
-const saved = () => { try { const v = JSON.parse(localStorage.getItem('live:inds')); return Array.isArray(v) ? v : ['trend']; } catch { return ['trend']; } };
+const IND = { chan: '분봉 추세선', trend: '일봉 추세선', bb: '볼린저밴드', rsi: 'RSI', macd: 'MACD' };
+// 분봉 추세선이 생기기 전에 저장한 선택에는 그것을 켜서 더한다
+const saved = () => { try { const v = JSON.parse(localStorage.getItem('live:inds2')) || [...(JSON.parse(localStorage.getItem('live:inds')) || ['trend']), 'chan']; return Array.isArray(v) ? v : ['trend', 'chan']; } catch { return ['trend', 'chan']; } };
 const S = { inds: saved(), list: [], sym: null, name: '', secs: 60, m1: new Map(), info: null, shown: [], ok: 0, run: 0 };
-let chart, candle, volume, overlays = [], trendLines = []; // overlays = [그림, 종가 목록으로 값을 구하는 함수, 색]
+let chart, candle, volume, overlays = [], trendLines = [], chanSeries = [], chanKey = ''; // overlays = [그림, 종가 목록으로 값을 구하는 함수, 색]
 const money = x => S.info.krw ? Math.round(x).toLocaleString('ko-KR') : x.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const clock = s => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
 
@@ -25,7 +26,7 @@ function build() {
   const on = k => S.inds.includes(k), plain = { lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false };
   const digits = d => ({ priceFormat: { type: 'custom', minMove: 10 ** -d, formatter: x => x.toFixed(d) } });
   const line = (calc, color, pane = 0, o = {}) => { const s = chart.addSeries(LC.LineSeries, { ...plain, color, ...o }, pane); overlays.push([s, calc]); return s; };
-  overlays = []; trendLines = [];
+  overlays = []; trendLines = []; chanSeries = []; chanKey = '';
   [[5, '#e08a00'], [20, '#0f9d8a'], [60, '#9b51e0']].forEach(([n, color]) => line(C => E.sma(C, n), color));
   if (on('bb')) for (const k of ['upper', 'mid', 'lower']) line(C => E.bollinger(C)[k], ink, 0, { lineStyle: k === 'mid' ? 2 : 0 });
   volume = chart.addSeries(LC.HistogramSeries, { priceFormat: { type: 'volume' }, priceLineVisible: false, lastValueVisible: false }, 1);
@@ -56,6 +57,28 @@ function trend() {
   note.textContent = `일봉 추세선이 ${+t.date.slice(5, 7)}월 ${+t.date.slice(8)}일에 지나는 가격: ${found.map(([l, p]) => `${l} ${money(p)}`).join(', ')}. 하루에 한 번 바뀌어요. 현재가와 멀면 차트에는 보이지 않아요.`;
 }
 
+// 분봉 추세선(1분·5분): 다 끝난 봉으로 긋고 오른쪽으로 길게 늘인다. 깨진 선은 점선으로 남긴다(역할이 바뀔 수 있음)
+const EXT = 60, hhmm = t => new Date(t * 1000).toISOString().slice(11, 16);
+function chan(B) {
+  const note = $('chan'), done = B.slice(0, -1), key = done.length ? `${S.secs}:${done.length}:${done[done.length - 1].join()}` : '';
+  note.hidden = S.info.delayed || !S.inds.includes('chan');
+  if (key === chanKey) return;
+  chanKey = key; chanSeries.forEach(s => chart.removeSeries(s)); chanSeries = [];
+  if (note.hidden) return;
+  const lines = E.channels(done), last = done.length - 1;
+  if (!lines.length) { note.textContent = '분봉 추세선: 아직 그을 만한 고점·저점이 부족해요.'; return; }
+  const ink = css('--ink'), dim = css('--dim'), t1 = done[last][0] + EXT * S.secs;
+  const draw = (t0, p0, p1, color, style, width) => { const s = chart.addSeries(LC.LineSeries, { color, lineStyle: style, lineWidth: width, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, autoscaleInfoProvider: () => null }); s.setData([{ time: t0, value: p0 }, { time: t1, value: p1 }]); chanSeries.push(s); };
+  for (const l of lines) {
+    const live = l.state !== 'broken', color = live ? ink : dim;
+    draw(l.p1.time, l.p1.price, l.at(last + EXT), color, live ? 0 : 2, live ? 2 : 1);
+    if (l.channel) draw(l.p1.time, l.p1.price + l.channel.offset, l.at(last + EXT) + l.channel.offset, dim, 1, 1);
+  }
+  const why = E.channelReasons(done, lines), state = l => l.state === 'broken' ? `${hhmm(l.brokenAt)}에 깨짐` : l.state === 'out' ? `밖 ${l.outBars}봉째` : '유지';
+  note.textContent = `분봉 추세선(${S.secs / 60}분봉, 다 끝난 봉 기준): ${lines.map(l => `${l.label} ${state(l)}`).join(', ')}. `
+    + (why.length ? why.map(r => `${r.kind}: ${r.text}`).join(' / ') : '지금은 추세선 근거가 없어요.') + ' 실선=유지, 점선=깨짐, 가는 선=평행 채널.';
+}
+
 function paint() {
   const raw = [...S.m1.values()].sort((a, b) => a[0] - b[0]);
   const B = S.secs === 60 ? raw : E.aggregate(raw, t => Math.floor(t / S.secs)).map(b => [b[0] - b[0] % S.secs, ...b.slice(1)]);
@@ -72,7 +95,7 @@ function paint() {
     candle.setData(B.map(bar)); volume.setData(B.map(vol));
     for (const [s, v, c] of lines) s.setData(v.flatMap((x, i) => x === null ? [] : [point(B[i][0], x, c)]));
   }
-  S.shown = B;
+  S.shown = B; chan(B);
 }
 
 function header() {
@@ -135,7 +158,7 @@ const rail = () => $('rail').replaceChildren(...S.list.map(w => button(w.name, w
 const frames = () => $('tfs').replaceChildren(...FRAMES.map(([t, s]) => button(t, s === S.secs, () => { S.secs = s; frames(); if (S.info) { build(); timer(); } })));
 const inds = () => $('inds').replaceChildren(...Object.entries(IND).map(([k, t]) => button(t, S.inds.includes(k), () => {
   S.inds = S.inds.includes(k) ? S.inds.filter(x => x !== k) : [...S.inds, k]; inds();
-  try { localStorage.setItem('live:inds', JSON.stringify(S.inds)); } catch { /* 비공개 창 */ }
+  try { localStorage.setItem('live:inds2', JSON.stringify(S.inds)); } catch { /* 비공개 창 */ }
   if (S.info) { build(); timer(); }
 })));
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => S.info && build());

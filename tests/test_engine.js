@@ -56,8 +56,29 @@ ok('봉 마감까지 남은 초', E.barLeft(600, 60) === 60 && E.barLeft(637, 60
 const cal = [1, 2, 3, 4, 5, 8, 9].map(d => d * 86400), tline = { p1: { time: 86400, price: 100 }, p2: { time: 3 * 86400, price: 110 } };
 ok('추세선은 쉬는 날을 빼고 센다', E.lineAt(cal, tline, 9 * 86400) === 130, E.lineAt(cal, tline, 9 * 86400));
 ok('아직 일봉이 없는 오늘은 다음 칸', E.lineAt(cal, tline, 10 * 86400) === 135);
+ok('호가 단위', E.tickSize(1999, true) === 1 && E.tickSize(185600, true) === 100 && E.tickSize(1247000, true) === 1000 && E.tickSize(141.5, false) === 0.01);
+{ const dd = Array.from({ length: 25 }, (_, i) => [i * 86400, 100, 102, 98, 100, 1]);
+  ok('손절 기준 A: 평균 변동 4의 35% = 1.4 아래, 호가 내림', E.autoStop(dd, 100, false) === 98.6 && E.autoStop(dd.map(b => [b[0], 185600, 188600, 183600, 185600, 1]), 185600, true) === 183800 && E.autoStop(dd.slice(-19), 100, false) === null); }
 ok('두 점이 일봉에 없으면 계산하지 않는다', E.lineAt(cal.slice(1), tline, 9 * 86400) === null && E.lineAt(cal, { ...tline, p2: { time: 6 * 86400, price: 110 } }, 9 * 86400) === null);
 ok('0원 이하와 선보다 이른 날은 비운다', E.lineAt(cal, { p1: tline.p1, p2: { time: 3 * 86400, price: 60 } }, 9 * 86400) === null && E.lineAt(cal, tline, 2 * 86400) === null);
+
+{ // 분봉 추세선: 오르는 지그재그(10봉 주기). 저점끼리는 정확히 한 직선 위에 있다
+  const tri = i => { const k = i % 10; return k < 5 ? 1 - k * 0.4 : -1 + (k - 5) * 0.4; };
+  const mk = (n, edit = () => null) => Array.from({ length: n }, (_, i) => { const m = edit(i) ?? 100 + 0.1 * i + 1.5 * tri(i + 5); return [i * 60, m, m + 0.2, m - 0.2, m, 1]; });
+  const sup = L => L.find(l => l.side === '지지' && l.state !== 'broken'), base = mk(100), s0 = sup(E.channels(base));
+  ok('오르는 저점을 이은 지지 추세선과 평행 채널', s0 && s0.slope > 0 && s0.state === 'ok' && s0.touches >= 5 && s0.channel && s0.channel.offset > 0 && /^상승 지지/.test(s0.label));
+  const line = i => s0.at(i);
+  const dip = (a, b) => mk(100, i => i >= a && i <= b ? line(i) - 1 : null);
+  const four = E.channels(dip(90, 93)), seven = E.channels(dip(90, 96));
+  ok('5봉 이내로 깨졌다 돌아오면 추세 유지', four.some(l => l.side === '지지' && l.state === 'ok' && Math.abs(l.slope - s0.slope) < 1e-9));
+  ok('밖에 있는 중이면 몇 봉째인지', E.channels(dip(96, 99)).some(l => l.side === '지지' && l.state === 'out' && l.outBars === 4));
+  ok('6봉째에도 밖이면 깨짐, 깨진 선도 남긴다', seven.some(l => l.side === '지지' && l.state === 'broken' && l.brokenAt === 90 * 60 && Math.abs(l.slope - s0.slope) < 1e-9));
+  const touch = base.slice(0, 91); // 90번 봉이 저점(지지선에 닿음)
+  ok('지지선에 닿고 버티면 매수 근거', E.channelReasons(touch, E.channels(touch)).some(r => r.kind === '매수 근거' && /닿고 버팀/.test(r.text)));
+  const brk = seven.filter(l => l.state === 'broken'), back = mk(100, i => i >= 90 && i <= 98 ? line(i) - 1 : i === 99 ? line(i) - 0.3 : null);
+  ok('깨진 지지선에 아래에서 닿으면 매도 근거', E.channelReasons(back, brk).some(r => r.kind === '매도 근거' && /아래에서 닿음/.test(r.text)));
+  ok('봉이 모자라면 선 없음', E.channels(base.slice(0, 15)).length === 0);
+}
 
 print(`${n - fails}/${n} 통과`);
 if (fails) throw new Error('테스트 실패');

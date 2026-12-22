@@ -1,4 +1,4 @@
-import json, pathlib, sys, unittest
+import datetime, json, pathlib, sys, unittest
 sys.path.insert(0, str(pathlib.Path(__file__).parent.parent / "tools"))
 import ledger as l
 import validate_report as v
@@ -128,6 +128,16 @@ class ReportHorizon(unittest.TestCase):
         import test_tools
         r = test_tools.Report().good(); r["horizon"] = "당분간"
         self.assertTrue(any("기간" in e for e in v.check(r)))
+
+    def test_auto_once_per_symbol_day_and_skips_live_or_stale(self):
+        now = datetime.datetime(2026, 12, 21, 7, 0, tzinfo=datetime.timezone.utc)
+        day = lambda d, live=False: {"date": d, "live": live, "leftMin": 390}
+        a = dict(SIM, method=l.AUTO, priceTimeUTC="2026-12-21T06:30:00.000Z", session=day("2026-12-22"))
+        got = l.auto_entries("", [a, a, dict(a, symbol="X", session=day("2026-12-22", True)), dict(a, symbol="Y", priceTimeUTC="2026-12-19T06:30:00.000Z")], now)
+        self.assertEqual([e["symbol"] for e in got], ["A"])
+        t = l.add("", got[0], NOW)
+        self.assertEqual(l.auto_entries(t, [a], now), [])
+        self.assertEqual(len(l.auto_entries(t, [dict(a, session=day("2026-12-23"))], now)), 1)
 
     def test_condition_format(self):
         import test_tools

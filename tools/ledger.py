@@ -4,6 +4,7 @@
       python3 tools/ledger.py sim 종목코드                  (리포트의 daytrade 가격만 쓴다)
       python3 tools/ledger.py correct 번호 "이유"
       python3 tools/ledger.py condition 번호 met|failed "근거"  (조건부 계획의 조건을 확인한 날 한 번만)
+      python3 tools/ledger.py auto                          (관심종목마다 다음 정규장의 확률표를 손절 기준 A로 자동 기록. 종목·거래일마다 한 번)
       python3 tools/ledger.py score                         (docs/scoring-rules.md대로 채점할 때가 된 예측을 채점)
       python3 tools/ledger.py check
 대표가 직접 준 가격은 공개 저장소에 남기지 않으므로 가격을 입력받지 않는다."""
@@ -76,6 +77,27 @@ def sim_entry(s):
     if abs(s["entry"] / s["price"] - 1) >= 0.03:
         raise ValueError(f"제안 진입가 {s['entry']}가 현재가 {s['price']}와 3% 이상 다름. 새로 분석한 뒤 기록")
     return {"type": "sim", "rules": RULES, **s}
+
+
+AUTO = "자동 기준 A"
+AUTO_FRESH = 18 * 3600  # 시세가 이보다 오래됐으면 시세 받기가 실패한 것으로 보고 기록하지 않는다
+
+
+def auto_entries(text, sims, now):
+    """장이 열려 있지 않을 때, 아직 자동 기록이 없는 (종목, 거래일)만 고른다"""
+    have = {(e["symbol"], e["session"]["date"]) for e in entries(text) if e["type"] == "sim" and e.get("method") == AUTO}
+    out = []
+    for s in sims:
+        age = now.timestamp() - datetime.datetime.fromisoformat(s["priceTimeUTC"].replace("Z", "+00:00")).timestamp()
+        if s["session"]["live"] or age > AUTO_FRESH or (s["symbol"], s["session"]["date"]) in have:
+            continue
+        have.add((s["symbol"], s["session"]["date"]))
+        out.append(sim_entry(s))
+    return out
+
+
+def watch_symbols():
+    return [w["symbol"] for w in json.loads((ROOT / "watchlist.json").read_text(encoding="utf-8"))]
 
 
 def correction_entry(text, no, reason):
@@ -175,6 +197,25 @@ def main(a):
         for e in entries(new)[len(entries(text)):]:
             print(f"장부 {e['no']}번: {e['ref']}번 {e['part']} 채점, {e['status']}")
         print(f"새로 채점 {len(entries(new)) - len(entries(text))}건")
+        return
+    if a == ["auto"]:
+        sims = []
+        for sym in watch_symbols():
+            data = ROOT / "public" / "data" / f"{sym}.json"
+            if not data.exists() or json.loads(data.read_text(encoding="utf-8")).get("kind") == "future":
+                print(f"{sym}: 건너뜀 (시세 파일이 없거나 선물)")
+                continue
+            try:
+                sims.append(run_js("tools/cli.js", "autojson", sym))
+            except ValueError as err:
+                print(f"{sym}: 건너뜀 ({str(err)[-80:]})")
+        new = auto_entries(text, sims, datetime.datetime.now(datetime.timezone.utc))
+        for e in new:
+            text = add(text, e, now)
+            print(f"장부 {len(entries(text))}번: {e['symbol']} {e['session']['date']} 진입 {e['entry']} 손절 {e['stop']} 목표 {e['target']}")
+        if new:
+            LOG.write_text(text, encoding="utf-8")
+        print(f"자동 확률표 {len(new)}건 기록")
         return
     if len(a) == 3 and a[0] == "report":
         e = report_entry(load_report(a[1]), a[2])

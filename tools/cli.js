@@ -24,10 +24,12 @@ if (cmd === 'levels') {
     const r = E.simulate(d, { entry, stop, target, window: w, now: Date.now(), seed: w, cost }), p = x => (100 * x).toFixed(1) + '%';
     print(`${w}일: 목표 먼저 ${p(r.target)} | 손절 먼저 ${p(r.stop)} | 미도달 ${p(r.none)} | 비용 뺀 기대손익 ${(100 * r.net).toFixed(2)}% | ${r.session.live ? '장중, 남은 ' + r.session.leftMin + '분' : '장 마감, 다음 정규장 전체 기준'}`);
   }
-} else if (cmd === 'simjson') { // 장부 기록용: 손익비 1:3, 기본 비용
-  const entry = +rest[0], stop = +rest[1], target = r2(entry + 3 * (entry - stop)), cost = d.currency === 'KRW' ? 0.0023 : 0.002, now = Date.now(), r4 = x => Math.round(x * 1e4) / 1e4;
+} else if (cmd === 'simjson' || cmd === 'autojson') { // 장부 기록용: 손익비 1:3, 기본 비용. autojson은 현재가 진입, 손절 기준 A
+  const auto = cmd === 'autojson', entry = auto ? r2(d.price) : +rest[0], stop = auto ? E.autoStop(D, entry, d.currency === 'KRW') : +rest[1];
+  if (auto && stop === null) throw new Error('일봉이 20일치보다 적어 손절 기준 A를 정할 수 없어요.');
+  const target = r2(entry + 3 * (entry - stop)), cost = d.currency === 'KRW' ? 0.0023 : 0.002, now = Date.now(), r4 = x => Math.round(x * 1e4) / 1e4;
   const rs = [15, 30, 60, 120].map(w => E.simulate(d, { entry, stop, target, window: w, now, seed: w, cost })), s = rs[0].session;
-  print(JSON.stringify({ symbol: sym, name: d.name, price: d.price, priceTimeUTC: new Date(d.priceTime * 1000).toISOString(), entry, stop, target, cost, paths: rs[0].paths,
+  print(JSON.stringify({ symbol: sym, name: d.name, ...(auto ? { method: '자동 기준 A' } : {}), price: d.price, priceTimeUTC: new Date(d.priceTime * 1000).toISOString(), entry, stop, target, cost, paths: rs[0].paths,
     session: { date: s.date, live: s.live, leftMin: s.leftMin },
     windows: rs.map(r => ({ days: r.window, target: r4(r.target), stop: r4(r.stop), none: r4(r.none), net: r4(r.net) })) }));
-} else throw new Error('levels, sim 또는 simjson');
+} else throw new Error('levels, sim, simjson 또는 autojson');

@@ -329,7 +329,96 @@
   }
 
   // 지금 만들어지는 봉이 끝날 때까지 남은 초. 끝나는 순간에는 새 봉의 전체 길이가 된다
+  // 분봉 추세선과 평행 채널(2026-12-22 대표 규칙). 봉 = [시각, 시, 고, 저, 종, 거래량], 다 끝난 봉만 넣는다
+  // 종가가 선 밖에 5봉 이하 머물다 돌아오면 추세가 이어진 것, 6봉째에도 밖이면 깨진 것. 깨진 선도 역할이 바뀔 수 있어 남긴다
+  function channels(bars, o = {}) {
+    const lookback = o.lookback || 150, wing = o.wing || 3, maxOut = o.maxOut || 5;
+    const from = Math.max(0, bars.length - lookback), last = bars.length - 1;
+    if (last - from < wing * 6) return [];
+    let atr = 0;
+    for (let i = from; i <= last; i++) atr += (bars[i][2] - bars[i][3]) / (last - from + 1);
+    if (!(atr > 0)) return [];
+    const tol = 0.1 * atr, near = 0.3 * atr, out = [];
+    for (const [side, col, dir, other] of [['지지', 3, 1, 2], ['저항', 2, -1, 3]]) {
+      const piv = [];
+      for (let i = from + wing; i <= last - wing; i++) {
+        let ok = true;
+        for (let j = i - wing; j <= i + wing; j++) if ((bars[j][col] - bars[i][col]) * dir < 0) { ok = false; break; }
+        if (ok) piv.push(i);
+      }
+      let live = null, dead = null;
+      for (let a = 0; a < piv.length; a++) for (let b = a + 1; b < piv.length; b++) {
+        const i = piv[a], j = piv[b];
+        if (j - i < wing * 2) continue;
+        const slope = (bars[j][col] - bars[i][col]) / (j - i), at = x => bars[i][col] + slope * (x - i);
+        let run = 0, broke = null, bad = false;
+        for (let x = i; x <= last && broke === null; x++) {
+          run = (bars[x][4] - at(x)) * dir < -tol ? run + 1 : 0;
+          if (run > maxOut) { if (x <= j) bad = true; else broke = x - maxOut; break; }
+        }
+        if (bad || Math.abs(at(last) - bars[last][4]) > 6 * atr) continue; // 지금 가격과 먼 선은 근거가 되지 않는다
+        const end = broke === null ? last : broke - 1;
+        let touch = 0;
+        for (const p of piv) if (p >= i && p <= end && Math.abs(bars[p][col] - at(p)) < near) touch++;
+        if (touch < 2) continue;
+        const score = touch * 100 + (j - i) + (broke === null ? j : broke) * 0.5;
+        const c = { side, i, j, slope, at, touch, score, broke, outBars: broke === null ? run : 0 };
+        if (broke === null) { if (!live || score > live.score) live = c; } else if (!dead || broke > dead.broke || (broke === dead.broke && score > dead.score)) dead = c;
+      }
+      for (const c of [live, dead]) {
+        if (!c) continue;
+        let off = 0;
+        if (c.broke === null) for (let x = c.i; x <= last; x++) off = Math.max(off, (bars[x][other] - c.at(x)) * dir);
+        const dirWord = Math.abs(c.slope) * 60 < 0.05 * atr ? '수평' : c.slope > 0 ? '상승' : '하락';
+        out.push({ side, label: `${dirWord} ${side} 추세선 (${c.touch}회 접촉)`, touches: c.touch, slope: c.slope, i: c.i, j: c.j,
+          p1: { time: bars[c.i][0], price: bars[c.i][col] }, p2: { time: bars[c.j][0], price: bars[c.j][col] },
+          state: c.broke !== null ? 'broken' : c.outBars ? 'out' : 'ok', outBars: c.outBars,
+          brokenAt: c.broke === null ? null : bars[c.broke][0], at: x => c.at(x), now: c.at(last),
+          channel: off > near ? { offset: dir * off, now: c.at(last) + dir * off } : null });
+      }
+    }
+    return out;
+  }
+
+  // 마지막 끝난 봉이 추세선·채널에 대해 어디 있는지를 매수·매도 근거 문장으로
+  function channelReasons(bars, lines) {
+    const last = bars.length - 1, b = bars[last], out = [];
+    if (!b) return out;
+    let atr = 0; const n = Math.min(50, bars.length);
+    for (let i = bars.length - n; i <= last; i++) atr += (bars[i][2] - bars[i][3]) / n;
+    const near = 0.3 * atr, buy = t => out.push({ kind: '매수 근거', text: t }), sell = t => out.push({ kind: '매도 근거', text: t });
+    for (const l of lines) {
+      const v = l.at(last), name = l.label.replace(/ \(.*/, '');
+      if (l.state === 'broken') {
+        if (l.side === '지지') { if (b[4] < v && b[2] >= v - near) sell(`깨진 ${name}에 아래에서 닿음: 받쳐 주던 선이 이제 막는 선이 될 수 있음`); else if (b[4] < v) sell(`${name}이 깨진 뒤 아래에 있음`); else buy(`깨졌던 ${name} 위로 다시 올라섬: 역할이 바뀌어 다시 받칠 수 있음`); }
+        else { if (b[4] > v && b[3] <= v + near) buy(`돌파한 ${name}에 위에서 닿고 버팀: 막던 선이 이제 받치는 선이 될 수 있음`); else if (b[4] > v) buy(`${name}을 위로 돌파한 뒤 위에 있음`); else sell(`돌파했던 ${name} 아래로 다시 내려옴`); }
+        continue;
+      }
+      if (l.state === 'out') { (l.side === '지지' ? sell : buy)(`${name} 밖 ${l.outBars}봉째: 5봉 안에 돌아오면 추세 유지, 6봉째면 깨짐`); continue; }
+      if (l.side === '지지' && b[3] <= v + near && b[4] >= v) buy(`${name}에 닿고 버팀`);
+      if (l.side === '저항' && b[2] >= v - near && b[4] <= v) sell(`${name}에 닿고 밀림`);
+      if (l.channel) { const c = v + l.channel.offset;
+        if (l.side === '지지' && b[2] >= c - near) sell('상승 채널 위쪽 선에 닿음');
+        if (l.side === '저항' && b[3] <= c + near) buy('하락 채널 아래쪽 선에 닿음'); }
+    }
+    return out;
+  }
+
+  // 호가 단위. 한국은 2023년 1월부터의 표(코스피·코스닥 같음), 미국은 1센트
+  function tickSize(price, krw) {
+    if (!krw) return 0.01;
+    return [[2000, 1], [5000, 5], [20000, 10], [50000, 50], [200000, 100], [500000, 500]].find(([p]) => price < p)?.[1] ?? 1000;
+  }
+  // 자동 확률표의 손절 기준 A(2026-12-22 대표 결정): 진입가 - 최근 20일 평균 장중 변동(고가-저가)의 35%, 호가 단위로 내림
+  function autoStop(daily, entry, krw) {
+    const d = daily.filter(b => b[2] > b[3]).slice(-20);
+    if (d.length < 20) return null;
+    const range = d.reduce((a, b) => a + b[2] - b[3], 0) / 20, tick = tickSize(entry, krw);
+    const stop = Math.floor((entry - 0.35 * range) / tick + 1e-9) * tick;
+    return stop > 0 && stop < entry ? Math.round(stop * 100) / 100 : null;
+  }
+
   const barLeft = (now, secs) => Math.ceil(secs - now % secs);
 
-  root.Engine = { barLeft, sma, ema, rsi, macd, bollinger, aggregate, autoTrendlines, lineAt, sessionInfo, varianceProfile, dayVar, simulate, checkPrices, scoreSim, scorePlan, scoreStance, scorecard };
+  root.Engine = { barLeft, tickSize, autoStop, channels, channelReasons, sma, ema, rsi, macd, bollinger, aggregate, autoTrendlines, lineAt, sessionInfo, varianceProfile, dayVar, simulate, checkPrices, scoreSim, scorePlan, scoreStance, scorecard };
 })(globalThis);
