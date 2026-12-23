@@ -320,7 +320,7 @@
       const good = all.filter(i => i.scores.sim.status !== 'void'), n = good.length, days = {};
       for (const i of good) for (const w of i.entry.windows) (days[w.days] ||= []).push({ ...w, brier: i.scores.sim.brier.find(b => b.days === w.days).score });
       const real = k => n ? good.filter(i => i.scores.sim.status === k).length / n : null;
-      return { n, void: all.length - n, net: mean(good.map(i => i.scores.sim.net)), real: { target: real('target'), stop: real('stop'), none: real('none') },
+      return { n, void: all.length - n, dates: new Set(good.map(i => i.scores.sim.date)).size, net: mean(good.map(i => i.scores.sim.net)), real: { target: real('target'), stop: real('stop'), none: real('none') },
         windows: Object.entries(days).map(([d, v]) => ({ days: +d, ...Object.fromEntries(['target', 'stop', 'none', 'brier'].map(k => [k, mean(v.map(x => x[k]))])) })) };
     };
     const isLive = i => !!(i.entry.session && i.entry.session.live);

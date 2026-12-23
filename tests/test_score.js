@@ -104,6 +104,10 @@ ok('다시 살 조건은 섞지 않는다', card.plans['다시 살 조건'].stop
 ok('직원별 적중', JSON.stringify(card.staff) === '[{"role":"갑","n":2,"hits":2},{"role":"을","n":2,"hits":1}]', card.staff);
 ok('최종 결론과 확신도', card.verdict.n === 2 && card.verdict.hits === 1 && card.conviction.length === 1 && card.conviction[0].band === 50 && card.conviction[0].said === 56.5 && card.conviction[0].hits === 1, card.conviction);
 ok('최신순 목록과 정정, 대기 수', card.items[0].entry.no === 7 && card.items.find(i => i.entry.no === 5).corrections[0] === '오타' && card.pending === 1 && card.items.length === 7, card.pending);
+const dcard = E.scorecard([sm(1, W(0.3, 0.3, 0.4)), sm(2, W(0.3, 0.3, 0.4)), sm(3, W(0.3, 0.3, 0.4)),
+  sc(1, 'sim', { status: 'stop', date: '2026-12-22', net: -0.01, brier: [{ days: 15, score: 0.3 }] }), sc(2, 'sim', { status: 'stop', date: '2026-12-22', net: -0.01, brier: [{ days: 15, score: 0.3 }] }),
+  sc(3, 'sim', { status: 'none', date: '2026-12-23', net: 0, brier: [{ days: 15, score: 0.3 }] })]);
+ok('확률표는 서로 다른 거래일 수를 센다(관찰 중: 20건 + 10일, 2026-12-23 대표 결정)', dcard.sims.dates === 2 && dcard.sims.n === 3, dcard.sims);
 const none = E.scorecard([]);
 ok('빈 장부', none.items.length === 0 && none.sims.n === 0 && none.simsLive.n === 0 && none.sims.net === null && none.staff.length === 0 && none.scored === 0);
 

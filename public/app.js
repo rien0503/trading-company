@@ -189,8 +189,8 @@ $('sim').onsubmit = ev => {
 };
 
 /* 성적표: 규칙은 docs/scoring-rules.md, 집계는 engine.js */
-const FEW = 20; // 이보다 적으면 실력으로 해석하지 않는다
-const watch = n => n < FEW ? [el('span', 'watch', '관찰 중')] : [];
+const FEW = 20, FEW_DAYS = 10; // 이보다 적으면 실력으로 해석하지 않는다. 확률표는 서로 다른 거래일도 10일 이상(2026-12-23 대표 결정)
+const watch = (n, days = FEW_DAYS) => n < FEW || days < FEW_DAYS ? [el('span', 'watch', '관찰 중')] : [];
 const dayText = s => { const [y, m, d] = s.split('-'); return `${+y === new Date().getFullYear() ? '' : y + '년 '}${+m}월 ${+d}일`; };
 const RESULT = { target: ['목표 도달', 'up'], stop: ['손절', 'down'], none: ['둘 다 미도달', 'dim'], noentry: ['진입 안 함', 'dim'], void: ['판정 불가', 'dim'] };
 function predCard({ entry: e, scores: { sim, plan, stance, view }, corrections, condition }) {
@@ -236,13 +236,13 @@ async function drawScore() {
   if (!c.scored) out.push(el('p', 'lead', '아직 채점한 예측이 없어요. 결과가 나오면 맞은 것과 틀린 것을 모두 여기에 보여드려요.'));
   if (c.sims.n) {
     const row = (cls, t, o, b) => el('tr', cls, null, el('th', '', t), ...['target', 'stop', 'none'].map(k => el('td', '', pct(o[k], 0))), el('td', '', b));
-    out.push(title('확률표: 장 전에 기록한 것', c.sims.n), el('table', 'tally', null, el('thead', '', null, el('tr', '', null, ...['', '목표 먼저', '손절 먼저', '미도달', '오차'].map(t => el('th', '', t)))),
+    out.push(el('h2', '', '확률표: 장 전에 기록한 것', ...watch(c.sims.n, c.sims.dates)), el('table', 'tally', null, el('thead', '', null, el('tr', '', null, ...['', '목표 먼저', '손절 먼저', '미도달', '오차'].map(t => el('th', '', t)))),
       el('tbody', '', null, row('real', `실제 ${c.sims.n}건`, c.sims.real, ''), ...c.sims.windows.map(w => row('', `${w.days}일 예측`, w, w.brier.toFixed(2))))),
       el('p', 'dim lead', `예측이 실제와 비슷할수록 좋아요. 오차는 낮을수록 좋아요. 비용 뺀 평균 손익 ${signed(c.sims.net)}`));
   }
   if (c.simsLive.n) {
     const L = c.simsLive, w = L.windows.find(x => x.days === 15) || L.windows[0];
-    out.push(title('확률표: 장중에 기록한 것 (따로 셈)', L.n), el('p', '', `실제 목표 ${pct(L.real.target, 0)} · 손절 ${pct(L.real.stop, 0)} · 미도달 ${pct(L.real.none, 0)}${w ? ` / ${w.days}일 예측 ${pct(w.target, 0)} · ${pct(w.stop, 0)} · ${pct(w.none, 0)}` : ''}`),
+    out.push(el('h2', '', '확률표: 장중에 기록한 것 (따로 셈)', ...watch(L.n, L.dates)), el('p', '', `실제 목표 ${pct(L.real.target, 0)} · 손절 ${pct(L.real.stop, 0)} · 미도달 ${pct(L.real.none, 0)}${w ? ` / ${w.days}일 예측 ${pct(w.target, 0)} · ${pct(w.stop, 0)} · ${pct(w.none, 0)}` : ''}`),
       el('p', 'dim lead', '장중에 기록하면 남은 시간이 짧아 ‘미도달’이 거의 정해져요. 맞아도 실력으로 보기 어려워서 위 표와 따로 셉니다.'));
   }
   const voids = c.sims.void + c.simsLive.void;
@@ -263,7 +263,7 @@ async function drawScore() {
       el('p', 'dim lead', '리서치팀과 분석가 몇 명만 본 분석이에요. 토론이 없어서 정식 리포트와 따로 셉니다.'));
   }
   out.push(el('h2', '', '예측 목록'), ...c.items.map(predCard));
-  out.push(el('p', 'note', `한 번의 결과로는 운과 실력을 구분할 수 없어요. 같은 종류의 채점이 ${FEW}건보다 적으면 ‘관찰 중’으로 표시해요. 손익은 규칙대로 계산한 가상의 결과이며 실제 매매가 아니에요.`));
+  out.push(el('p', 'note', `한 번의 결과로는 운과 실력을 구분할 수 없어요. 같은 종류의 채점이 ${FEW}건보다 적으면(확률표는 서로 다른 거래일이 ${FEW_DAYS}일보다 적어도) ‘관찰 중’으로 표시해요. 손익은 규칙대로 계산한 가상의 결과이며 실제 매매가 아니에요.`));
   box.replaceChildren(...out);
 }
 
