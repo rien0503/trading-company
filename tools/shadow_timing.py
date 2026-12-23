@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """그림자 기록(매수 타이밍): F1 첫 5분봉 거래량 3배 양봉, PR1 거래량 마름+좁은 폭 뒤 돌파. 5분봉 미장 상위 40, 손절 없이 매수 자리 질만 봄
 (2026-12-23 대표 결정, 관찰. 돈은 쓰지 않음).
+DT-A(2026-12-23 대표 결정): 대표방식 DT 진입 A 눌림목(거래량 조건 없음), SOXL만. 하락선 돌파 → 선까지 되돌림 → 선 위 양봉 → 다음 봉 시가.
+  손절 = 돌파 뒤 가장 낮은 저가 아래, 절반 = 거래량 2배 양봉 뒤 첫 음봉, 전량 = 상승선 아래 종가, 아니면 장 마감. 비교군 = 아무 날 아무 봉 + 같은 청산.
+  계산은 스킬팀 시험 코드(대표방식-DT/dt_rule.py·dt2.py, 저장소 밖)와 같음.
 사용: python3 tools/shadow_timing.py update   (지난 거래일까지 새 신호만 덧붙임, 두 번 실행해도 중복 없음)
       python3 tools/shadow_timing.py report   (누적 결과와 대조 "같은 종목 다른 날 같은 시각에 사기")
 맥 전용. 토스 시세를 쓰므로 캐시와 기록은 모두 저장소 밖(SHADOWT_DIR, 기본 ~/Documents/trading-company-모의투자/그림자-5분봉-타이밍)에 둔다.
@@ -86,6 +89,76 @@ def pr1(days):
 RULES = {"F1": f1, "PR1": pr1}
 
 
+# ---------- DT-A (대표방식 DT 진입 A 눌림목) ----------
+DT_SYM, DT_H = "SOXL", 2.0
+TEST["DT-A"] = "시험(2026-08~12, SOXL): 75회, 비용 뺀 +0.18% ±0.43 vs 비교군 −0.28%, 앞 +0.04% · 뒤 +0.35%, 큰 3번 빼면 −0.02%"
+
+
+def pivH(b, j): return all(b[j][2] >= b[i][2] for i in range(max(0, j-2), j)) and all(b[j][2] >= b[i][2] for i in (j+1, j+2))
+def pivL(b, j): return j >= 2 and all(b[j][3] <= b[i][3] for i in (j-2, j-1, j+1, j+2))
+
+
+def dt_trade(dd, k, e, stop, H=DT_H):
+    """k = 신호 봉, 진입은 k+1 시가"""
+    b = dd.b; n = len(b); base = sum(x[5] for x in b[max(0, k-5):k])/max(1, min(5, k))
+    surged = False; pend_h = pend_f = False; legs = []; ev = []; rem = 1.0
+    for j in range(k+1, n):
+        o, h, l, c, v = b[j][1:6]
+        if pend_h and rem == 1.0: legs.append((0.5, o - TK)); rem = 0.5; ev.append(("절반", j, o - TK)); pend_h = False
+        if pend_f: legs.append((rem, o - TK)); ev.append(("전량", j, o - TK)); rem = 0; break
+        if l <= stop: px = min(stop, o) - TK; legs.append((rem, px)); ev.append(("손절", j, px)); rem = 0; break
+        if j == n - 1: legs.append((rem, c - TK)); ev.append(("장 마감", j, c - TK)); rem = 0; break
+        if rem == 1.0 and not pend_h:
+            if surged and c < o: pend_h = True
+            elif c > o and v >= H*base: surged = True
+        a = min(range(k+1, j+1), key=lambda q: b[q][3]); best = None
+        for p in range(a+1, j-1):
+            if pivL(b, p) and b[p][3] > b[a][3]:
+                sl = (b[p][3] - b[a][3])/(p - a)
+                if best is None or sl < best[0]: best = (sl, p)
+        if best and c < b[a][3] + best[0]*(j - a): pend_f = True
+    ret = sum(w*((px - e)/e - C) for w, px in legs)
+    R = sum(w*((px - e) - (e + px)/2*C) for w, px in legs)/(e - stop + TK + e*C)
+    return dict(ret=100*ret, R=R, ev=ev, k=k, e=e, stop=stop)
+
+
+def dt_entry_a(dd):
+    b = dd.b; n = len(b); at = dd.atr; out = []; s0 = 0; k = 0; st_ = None
+    while k < n - 1:
+        if st_ is None:
+            P = [j for j in range(s0, k-1) if pivH(b, j)]; best = None
+            if P:
+                A = max(P, key=lambda j: (b[j][2], -j))
+                for j in P:
+                    if j > A and b[j][2] < b[A][2]:
+                        sl = (b[j][2] - b[A][2])/(j - A)
+                        if best is None or sl > best[0]: best = (sl, j)
+            if best and k >= best[1] + 2 and b[k][4] > b[A][2] + best[0]*(k - A):
+                st_ = dict(kb=k, A=A, B=best[1], s=best[0], re=False)
+            k += 1; continue
+        L = lambda q: b[st_["A"]][2] + st_["s"]*(q - st_["A"])
+        if b[k][4] < L(k) - 0.5*at[k] or k - st_["kb"] > 24: st_ = None; s0 = k + 1; k += 1; continue
+        if b[k][3] <= L(k) + 0.25*at[k]: st_["re"] = True
+        if st_["re"] and b[k][4] > b[k][1] and b[k][4] > L(k) and hm(b[k+1][0]) <= 930:
+            e = b[k+1][1] + TK; stop = min(x[3] for x in b[st_["kb"]:k+1]) - TK
+            if e > stop:
+                t = dt_trade(dd, k, e, stop); t.update(A=st_["A"], B=st_["B"], kb=st_["kb"], atr=at[k])
+                out.append(t); x = t["ev"][-1][1]; st_ = None; s0 = x + 1; k = x + 1; continue
+        k += 1
+    return out
+
+
+def dt_control(days, t, key):
+    """아무 날 아무 봉(09:35~15:30) 3개, 같은 ATR 배수 손절, 같은 청산. 기록 시점까지 있는 날에서만"""
+    rng = random.Random(key); out = []; mult = (t["e"] - t["stop"])/t["atr"] if t["atr"] > 0 else 1
+    for _ in range(3):
+        for _ in range(20):
+            dd = rng.choice(days); ks = [q for q in range(5, len(dd.b) - 1) if hm(dd.b[q+1][0]) <= 930]
+            if not ks: continue
+            q = rng.choice(ks); e = dd.b[q+1][1] + TK; out.append(dt_trade(dd, q, e, e - mult*dd.atr[q])); break
+    return out
+
+
 def control(days, d, t0, key):
     """같은 종목 다른 날 3개, 같은 시각 봉 시가 + 1센트에 산 것(같은 잣대). 기록 시점까지 있는 날에서만 고름"""
     rng = random.Random(key); out = []
@@ -152,6 +225,23 @@ def update():
                             **{f"{h}분 %": (round(r[h], 3) if h in r else None) for h in ("15", "30", "60")}, "마감 %": round(r["마감"], 3), "빠르기": r["빠르기"],
                             "대조 15분 %": cm("15"), "대조 30분 %": cm("30"), "대조 60분 %": cm("60"), "대조 마감 %": cm("마감"),
                             "대조 +1ATR 먼저": sum(c["빠르기"] == "위" for c in ct), "대조 수": len(ct), "기록일": dt.date.today().isoformat()})
+    days = Ds.get(DT_SYM, [])
+    for dd in days:
+        if dd.d < START: continue
+        T_ = dt_entry_a(dd)
+        for no, t in enumerate(T_, 1):
+            b = dd.b; lab = lambda q: dt.datetime.fromtimestamp(b[q][0], dt.UTC).strftime("%H:%M")
+            key = ("DT-A", DT_SYM, dt.datetime.fromtimestamp(b[t["k"]+1][0], dt.UTC).strftime("%Y-%m-%d %H:%M"))
+            if key in have: continue
+            ct = dt_control([x for x in days if x.d <= dd.d], t, "|".join(key))
+            half = [e for e in t["ev"] if e[0] == "절반"]; last = t["ev"][-1]
+            new.append({"날짜": dd.d, "규칙": "DT-A", "종목": DT_SYM, "진입 시각": key[2], "진입가": round(t["e"], 4), "손절": round(t["stop"], 4),
+                        "하락선 고점": f"{lab(t['A'])} {b[t['A']][2]} → {lab(t['B'])} {b[t['B']][2]}", "돌파 봉": lab(t["kb"]), "신호 봉": lab(t["k"]),
+                        "절반 익절": ({"시각": lab(half[0][1]), "가격": round(half[0][2], 4), "비용 뺀 %": round(100*((half[0][2] - t["e"])/t["e"] - C), 3)} if half else None),
+                        "마지막 청산": {"이유": last[0], "시각": lab(last[1]), "가격": round(last[2], 4), "비용 뺀 %": round(100*((last[2] - t["e"])/t["e"] - C), 3)},
+                        "비용 뺀 %": round(t["ret"], 3), "R": round(t["R"], 4), "그날 몇 번째": no, "그날 매매 수": len(T_),
+                        "대조 비용 뺀 %": round(sum(c["ret"] for c in ct)/len(ct), 3) if ct else None, "대조 R": round(sum(c["R"] for c in ct)/len(ct), 4) if ct else None,
+                        "대조 수": len(ct), "기록일": dt.date.today().isoformat()})
     with fs.open("a") as f:
         for r in sorted(new, key=lambda r: (r["진입 시각"], r["규칙"], r["종목"])): f.write(json.dumps(r, ensure_ascii=False) + "\n")
     seen = {r["날짜"] for r in read_jsonl(fd) if not r["상태"].startswith("자료 부족")}; d = dt.date.fromisoformat(START); add = []
@@ -160,18 +250,18 @@ def update():
         if d.weekday() < 5 and ds not in seen:
             n_ok = sum(any(x.d == ds for x in days) for days in Ds.values())
             st_ = "기록" if n_ok == len(U) else ("휴장 또는 자료 없음" if n_ok == 0 else f"자료 부족({len(U) - n_ok}종목 빠짐)")
-            add.append({"날짜": ds, "상태": st_, "자료 있는 종목": n_ok, "새 신호 F1": sum(r["날짜"] == ds and r["규칙"] == "F1" for r in new),
-                        "새 신호 PR1": sum(r["날짜"] == ds and r["규칙"] == "PR1" for r in new), "확인일": dt.date.today().isoformat()})
+            add.append({"날짜": ds, "상태": st_, "자료 있는 종목": n_ok, **{f"새 신호 {nm}": sum(r["날짜"] == ds and r["규칙"] == nm for r in new) for nm in ("F1", "PR1", "DT-A")},
+                        "확인일": dt.date.today().isoformat()})
         d += dt.timedelta(days=1)
     with fd.open("a") as f:
         for r in add: f.write(json.dumps(r, ensure_ascii=False) + "\n")
-    print(f"그림자 기록(매수 타이밍 F1·PR1): 새 신호 {len(new)}건, 확인한 날 {', '.join(f'{r['날짜']} {r['상태']}' for r in add) or '없음(이미 기록됨)'}, {time.time() - t0:.0f}초")
+    print(f"그림자 기록(매수 타이밍 F1·PR1·DT-A): 새 신호 {len(new)}건, 확인한 날 {', '.join(f'{r['날짜']} {r['상태']}' for r in add) or '없음(이미 기록됨)'}, {time.time() - t0:.0f}초")
     print(f"저장: {fs}")
 
 
 def report():
     rows = read_jsonl(DIR / "signals.jsonl"); days = read_jsonl(DIR / "days.jsonl")
-    print(f"그림자 기록(매수 타이밍): F1·PR1, 5분봉 미장 상위 40, 손절 없음, 비용 0.2% 뺌 ({START}부터)")
+    print(f"그림자 기록(매수 타이밍): F1·PR1(5분봉 미장 상위 40, 손절 없음)과 DT-A(SOXL 눌림목, 손절·절반·전량), 비용 0.2% 뺌 ({START}부터)")
     print(f"확인한 거래일 {sum(d['상태'] == '기록' for d in days)}일, 휴장·자료 없음·부족 {sum(d['상태'] != '기록' for d in days)}일")
     for name in RULES:
         R = [r for r in rows if r["규칙"] == name]
@@ -185,6 +275,17 @@ def report():
         up = sum(r["빠르기"] == "위" for r in R)/len(R); cup = sum(r["대조 +1ATR 먼저"] for r in R)/max(1, sum(r["대조 수"] for r in R))
         print(f"  +1ATR 먼저 닿음 {up:.0%} vs 대조 {cup:.0%}{' — 관찰 중(30건 미만)' if len(R) < 30 else ''}")
         for r in R[-3:]: print(f"  최근: {r['진입 시각']} {r['종목']} {r['진입가']} → 30분 {r['30분 %']}%, 마감 {r['마감 %']}%")
+    R = [r for r in rows if r["규칙"] == "DT-A"]
+    print(f"\n[DT-A] {TEST['DT-A']}")
+    if not R: print("  아직 매매가 없어요(관찰 중)."); return
+    x = [r["비용 뺀 %"] for r in R]; c = [r["대조 비용 뺀 %"] for r in R if r["대조 비용 뺀 %"] is not None]; n = len(x)
+    e = 2*st.pstdev(x)/math.sqrt(n) if n > 1 else 0
+    print(f"  누적 {n}회: 비용 뺀 {sum(x)/n:+.2f}% ±{e:.2f} ({sum(r['R'] for r in R)/n:+.2f}R), 이긴 {sum(v > 0 for v in x)/n:.0%} vs 대조 {sum(c)/len(c):+.2f}%{' — 관찰 중(30회 미만)' if n < 30 else ''}" if c else f"  누적 {n}회: {sum(x)/n:+.2f}%")
+    why = collections.Counter(r["마지막 청산"]["이유"] for r in R); multi = sorted({r["날짜"] for r in R if r["그날 매매 수"] > 1})
+    print(f"  절반 익절 나온 매매 {sum(r['절반 익절'] is not None for r in R)}회, 마지막 청산 {dict(why)}, 하루 여러 번 산 날 {len(multi)}일{' (' + ', '.join(multi) + ')' if multi else ''}")
+    for r in R[-3:]:
+        h_ = r["절반 익절"]; l_ = r["마지막 청산"]
+        print(f"  최근: {r['진입 시각']} {r['진입가']} 손절 {r['손절']}" + (f" → 절반 {h_['시각']} {h_['가격']}" if h_ else "") + f" → {l_['이유']} {l_['시각']} {l_['가격']} = {r['비용 뺀 %']:+.2f}% (대조 {r['대조 비용 뺀 %']}%)")
 
 
 if __name__ == "__main__":
