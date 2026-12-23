@@ -121,7 +121,8 @@ def view_entry(text, data, as_of, verdict, roles, now):
     closed = datetime.datetime.combine(day, datetime.time(h, m), zoneinfo.ZoneInfo(tz))
     if now < closed + datetime.timedelta(minutes=20) or data["priceTime"] < closed.timestamp():
         raise ValueError(f"{as_of} 장이 끝나고 시세를 다시 받은 뒤에 기록 (기준가가 마감 가격이어야 함)")
-    bar = next((b for b in data["daily"] if datetime.datetime.fromtimestamp(b[0], zoneinfo.ZoneInfo(tz)).date() == day), None)
+    # 일봉 날짜는 UTC로 읽는다: 시세 파일은 UTC 자정, 옛 형식은 장 시작 시각이라 둘 다 UTC 날짜가 거래일과 같다
+    bar = next((b for b in data["daily"] if datetime.datetime.fromtimestamp(b[0], datetime.timezone.utc).date() == day), None)
     if bar is None:
         raise ValueError(f"{as_of} 일봉이 시세 파일에 없음")
     if any(e["type"] == "view" and e["symbol"] == data["symbol"] and e["view"]["asOf"] == as_of for e in entries(text)):

@@ -161,6 +161,11 @@ class Views(unittest.TestCase):
         t2 = l.add_scores(t, [{"ref": 1, "part": "view", "status": "void"}], NOW)
         self.assertEqual(l.entries(t2)[-1]["part"], "view")  # 가벼운 분석도 채점 줄을 받는다
 
+    def test_view_reads_utc_midnight_daily_bars(self):
+        # 실제 시세 파일은 일봉 날짜를 UTC 자정으로 저장한다(뉴욕 시간으로 읽으면 하루 앞 날짜가 됨)
+        data = dict(self.DATA, daily=[[1797811200, 10, 11, 9, 10.5, 1], [1797897600, 10, 11, 9, 12.25, 1]])  # 12-21, 12-22 00:00 UTC
+        self.assertEqual(l.view_entry("", data, "2026-12-22", "부정", ["기술적=부정"], self.AFTER)["view"]["price"], 12.25)
+
     def test_view_waits_for_close_and_checks_words(self):
         early = datetime.datetime(2026, 12, 22, 20, 0, tzinfo=datetime.timezone.utc)  # 뉴욕 15:00, 장중
         for args in [("부정", ["기술적=부정"], early), ("좋음", ["기술적=부정"], self.AFTER), ("부정", ["차트=부정"], self.AFTER),
