@@ -11,3 +11,5 @@
 {"at": "2026-12-22T16:07:34+00:00", "symbol": "TSLA", "scenario": "2", "entryDay": "2026-12-21", "entryT": 1797863400, "entry": 401.62, "riskFrac": 0.13302, "index": "^IXIC", "index200": false, "action": "기록만(200일선 아래라 쉼)"}
 {"at": "2026-12-22T16:07:34+00:00", "symbol": "TXN", "scenario": "2", "entryDay": "2026-12-21", "entryT": 1797863400, "entry": 297.52, "riskFrac": 0.13245, "index": "^IXIC", "index200": false, "action": "기록만(200일선 아래라 쉼)"}
 {"at": "2026-12-22T16:07:34+00:00", "symbol": "RGTI", "scenario": "2", "entryDay": "2026-12-21", "entryT": 1797863400, "entry": 13.42, "riskFrac": 0.271, "index": "^IXIC", "index200": false, "action": "기록만(200일선 아래라 쉼)"}
+{"at": "2026-12-30T07:26:05+00:00", "symbol": "028260.KS", "scenario": "1", "entryDay": "2026-12-30", "entryT": 1798588800, "entry": 303000, "riskFrac": 0.07161, "index": "^KS11", "index200": false, "action": "기록만(200일선 아래라 쉼)", "s1": null}
+{"at": "2026-12-30T07:26:05+00:00", "symbol": "028260.KS", "scenario": "2", "entryDay": "2026-12-30", "entryT": 1798588800, "entry": 303000, "riskFrac": 0.07161, "index": "^KS11", "index200": false, "action": "기록만(200일선 아래라 쉼)", "s1": null}
